@@ -1,0 +1,27 @@
+#pragma once
+
+#include <stdint.h>
+
+#include <vector>
+
+// One aircraft report as received from the data source.
+struct AircraftFix {
+    uint32_t icao = 0;    // 24-bit ICAO address; bit 31 set for non-ICAO (TIS-B) addresses
+    char callsign[9] = {};
+    char type[5] = {};    // ICAO type designator, e.g. "A320"
+    double lat = 0;
+    double lon = 0;
+    int32_t altFt = 0;    // barometric altitude, valid if hasAlt
+    bool hasAlt = false;
+    bool onGround = false;
+    float gsKt = 0;       // ground speed, valid if hasVelocity
+    float trackDeg = 0;   // true track over ground, valid if hasVelocity
+    bool hasVelocity = false;
+    float seenPosS = 0;   // age of the position at the time of the response
+};
+
+// Result of one poll of the data source.
+struct TrafficSnapshot {
+    std::vector<AircraftFix> aircraft;
+    uint32_t receivedAtMs = 0; // millis() when the response arrived
+};

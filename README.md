@@ -51,8 +51,9 @@ web console, OTA and GitHub-release updates) and [LovyanGFX](https://github.com/
 - Route lookup by callsign (e.g. adsbdb.com) for the detail view, cached.
 
 **Rendering**
-- Full-screen 16-bit sprite (115 KB) in internal RAM, pushed per frame over DMA at ~30 fps. No
-  partial redraws, no flicker.
+- The frame is drawn into a half-screen 16-bit sprite (57 KB) in two bands and pushed band by
+  band at ~30 fps: no partial redraws on the panel, no flicker. A full 115 KB frame buffer left too
+  little RAM for the HTTPS requests (about 50 KB each) without PSRAM.
 - Range rings, compass letters, optional sweep.
 - Aircraft: heading symbol, speed vector, label (callsign / altitude) pointing towards the centre,
   colour by altitude, short fading trail.
@@ -73,7 +74,7 @@ Reference projects: [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32
 ## Status
 
 - [x] Display bring-up, frame buffer, button, settings page
-- [ ] adsb.fi client and aircraft model
-- [ ] Radar rendering with aircraft, interpolation
+- [x] adsb.fi client (background task, streamed parsing, nearest 80 aircraft)
+- [x] Radar rendering with aircraft, interpolation, trails, altitude colours, rim dots
 - [ ] Detail view and route lookup
 - [ ] Enclosure
