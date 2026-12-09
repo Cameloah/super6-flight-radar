@@ -95,6 +95,7 @@ void buildHomePage() {
     home.select(radarSettings, "range", "Range", {"5 km", "10 km", "25 km", "50 km", "100 km"});
     home.slider(radarSettings, "brightness", "Brightness").unit("%");
     home.toggle(radarSettings, "sweep", "Radar sweep");
+    home.toggle(radarSettings, "showType", "Aircraft type in labels");
     home.section("Traffic");
     home.value("Aircraft shown", []() { return static_cast<double>(traffic.tracks().size()); })
         .decimals(0);
@@ -140,7 +141,7 @@ void setup() {
     band.createSprite(kSize, kSize / 2);
 
     config.deviceName = "Super6";
-    config.firmwareVersion = pu::Semver{0, 2, 0};
+    config.firmwareVersion = pu::Semver{0, 3, 0};
     config.githubRepo = "Cameloah/super6-flight-radar";
     ProjectUtils.begin(config);
 
@@ -150,6 +151,7 @@ void setup() {
     radarSettings.define("range", "10 km");
     radarSettings.define("brightness", 60);
     radarSettings.define("sweep", true);
+    radarSettings.define("showType", true);
     radarSettings.loadAll();
 
     buildHomePage();
@@ -178,6 +180,7 @@ void loop() {
         view.rangeKm = kRangesKm[rangeIndex()];
         view.rangeLabel = kRangeNames[rangeIndex()];
         view.sweep = radarSettings.getBool("sweep");
+        view.showType = radarSettings.getBool("showType");
         view.status = WiFi.isConnected() ? adsb.status() : String("WiFi setup");
         const uint32_t started = micros();
         radar.draw(lcd, band, traffic, view, millis());

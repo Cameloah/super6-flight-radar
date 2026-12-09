@@ -8,6 +8,7 @@ constexpr int kCenter = 120;  // x centre; the y centre is cy_ (depends on the b
 constexpr int kRadius = 114;      // outer ring, = rangeKm
 constexpr int kRimRadius = 117;   // aircraft beyond the range are shown as dots here
 constexpr float kRimMaxFactor = 1.6F; // ... if closer than this many ranges
+constexpr int kLineHeight = 8;        // label lines, Font0
 
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
@@ -54,9 +55,9 @@ uint16_t Radar::altitudeColor(const AircraftFix& fix) {
     if (fix.onGround || !fix.hasAlt) {
         return rgb(150, 150, 150);
     }
-    // Orange near the ground, through yellow, green and cyan to violet at cruise altitude
+    // Green near the ground, through teal and cyan to blue at cruise altitude
     const float t = constrain(fix.altFt / 40000.0F, 0.0F, 1.0F);
-    return hsv(25.0F + t * 255.0F, 0.85F, 1.0F);
+    return hsv(120.0F + t * 115.0F, 0.85F, 1.0F);
 }
 
 void Radar::drawScope(LGFX_Sprite& gfx, const View& view, uint32_t nowMs) {
@@ -142,12 +143,23 @@ void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::T
         gfx.fillCircle(x, y, 3, color);
     }
 
-    // Label on the side facing the centre, so it stays on the round screen
-    const char* label = track.fix.callsign[0] != '\0' ? track.fix.callsign : track.fix.type;
-    if (label[0] != '\0') {
-        gfx.setTextColor(color);
+    // Label on the side facing the centre, so it stays on the round screen: callsign, and the
+    // aircraft type below it (dimmer). Without a callsign the type takes the first line.
+    const bool hasCallsign = track.fix.callsign[0] != '\0';
+    const char* line1 = hasCallsign ? track.fix.callsign : track.fix.type;
+    const char* line2 = hasCallsign && view.showType ? track.fix.type : "";
+    if (line1[0] != '\0') {
+        const int lines = line2[0] != '\0' ? 2 : 1;
+        const float labelX = x < kCenter ? x + 8 : x - 8;
+        // First line 9 px below the aircraft, or the block ends 9 px above it
+        const float firstY = y < cy_ ? y + 9 : y - 9 - (lines - 1) * kLineHeight;
         gfx.setTextDatum(x < kCenter ? middle_left : middle_right);
-        gfx.drawString(label, x < kCenter ? x + 8 : x - 8, y + (y < cy_ ? 9 : -9));
+        gfx.setTextColor(color);
+        gfx.drawString(line1, labelX, firstY);
+        if (lines == 2) {
+            gfx.setTextColor(dim(color, 0.7F));
+            gfx.drawString(line2, labelX, firstY + kLineHeight);
+        }
     }
 }
 

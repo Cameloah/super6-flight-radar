@@ -15,6 +15,7 @@ class Radar {
         double homeLon = 0;
         float rangeKm = 10;  // distance at the outer ring
         bool sweep = true;
+        bool showType = true; // aircraft type below the callsign
         const char* rangeLabel = "";
         String status;       // shown when there is no traffic to show
     };
