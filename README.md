@@ -36,7 +36,8 @@ pio run -e ota -t upload         # over WiFi
 ```
 
 On first start the device opens a WiFi access point (`Super6 …`). Connect and enter your WiFi.
-Location, range and brightness are set on the device's home page.
+Location, range and brightness are set on the device's home page. "Locate me" fills in an
+approximate location from the public IP address (ip-api.com); fine-tune it by hand if needed.
 
 ## Design
 

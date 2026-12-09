@@ -6,6 +6,7 @@
 
 #include <Arduino.h>
 #include <ProjectUtils.h>
+#include <HTTPClient.h>
 #include <WiFi.h>
 
 #include "Display.h"
@@ -81,11 +82,39 @@ void handleButton() {
     }
 }
 
+String locationStatus = "not set";
+
+// Approximate location from the public IP address (city level, typically a few km off).
+// Browser geolocation is not an option: browsers only allow it on HTTPS pages.
+void locateByIp() {
+    HTTPClient http;
+    http.begin("http://ip-api.com/json/?fields=status,message,lat,lon,city");
+    const int code = http.GET();
+    if (code != 200) {
+        locationStatus = "lookup failed (HTTP " + String(code) + ")";
+        http.end();
+        return;
+    }
+    JsonDocument doc;
+    const DeserializationError err = deserializeJson(doc, http.getStream());
+    http.end();
+    if (err || doc["status"] != "success") {
+        locationStatus = "lookup failed: " + String(doc["message"] | err.c_str());
+        return;
+    }
+    radarSettings.set("lat", doc["lat"].as<double>());
+    radarSettings.set("lon", doc["lon"].as<double>());
+    locationStatus = "near " + doc["city"].as<String>() + " (from IP address)";
+    ProjectUtils.log().info("Location set from IP: %s", locationStatus.c_str());
+}
+
 void buildHomePage() {
     pu::Page& home = ProjectUtils.web().home("Super6");
     home.section("Location");
     home.number(radarSettings, "lat", "Latitude").min(-90).max(90).step(0.0001);
     home.number(radarSettings, "lon", "Longitude").min(-180).max(180).step(0.0001);
+    home.button("Locate me (approximate)", locateByIp);
+    home.value("Location", []() { return locationStatus; });
     home.section("Display");
     home.select(radarSettings, "range", "Range", {"5 km", "10 km", "25 km", "50 km", "100 km"});
     home.slider(radarSettings, "brightness", "Brightness").unit("%");
