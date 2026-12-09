@@ -61,7 +61,7 @@ web console, OTA and GitHub-release updates) and [LovyanGFX](https://github.com/
 
 **Button**
 - Tap: next range. Double tap: cycle the detail view through the nearest aircraft.
-  Long press: menu or WiFi reset (to be decided).
+  Long press: unused for now.
 
 **Other**
 - Night dimming by time of day (NTP).
