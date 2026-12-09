@@ -25,6 +25,9 @@ LGFX_Sprite band(&lcd); // half-screen frame buffer, see Radar
 
 AdsbClient adsb;
 uint32_t frameTimeUs = 0; // time to draw and send the last frame
+uint32_t bootScreenUntil = 0; // the start screen stays until then, then the radar takes over
+
+constexpr pu::Semver kVersion{0, 4, 0};
 Traffic traffic;
 Radar radar;
 
@@ -103,6 +106,37 @@ void buildHomePage() {
     home.value("Frame time", []() { return frameTimeUs / 1000.0; }).unit("ms").decimals(1);
 }
 
+String versionText() {
+    return "v" + String(kVersion.major) + "." + String(kVersion.minor) + "." + String(kVersion.patch);
+}
+
+// Start screen: project name, firmware version and the WiFi state below. Drawn straight onto the
+// panel; it changes only twice, so there is nothing to flicker.
+void drawBootScreen(const String& status, const String& detail, uint16_t statusColor) {
+    constexpr int kCenter = kSize / 2;
+    lcd.startWrite();
+    lcd.fillScreen(lcd.color565(6, 12, 10));
+    lcd.drawCircle(kCenter, kCenter, 114, lcd.color565(0, 80, 40));
+    lcd.setTextDatum(middle_center);
+
+    lcd.setFont(&fonts::FreeSansBold18pt7b);
+    lcd.setTextColor(lcd.color565(0, 210, 100));
+    lcd.drawString("Super6", kCenter, 78);
+    lcd.setFont(&fonts::Font2);
+    lcd.setTextColor(lcd.color565(170, 190, 180));
+    lcd.drawString("Desktop Flight Radar", kCenter, 108);
+    lcd.setTextColor(lcd.color565(110, 130, 120));
+    lcd.drawString(versionText(), kCenter, 128);
+
+    lcd.drawFastHLine(kCenter - 40, 146, 80, lcd.color565(0, 80, 40));
+    lcd.setTextColor(statusColor);
+    lcd.drawString(status, kCenter, 164);
+    lcd.setFont(&fonts::Font0);
+    lcd.setTextColor(lcd.color565(110, 130, 120));
+    lcd.drawString(detail, kCenter, 184);
+    lcd.endWrite();
+}
+
 // Applies changed settings: new query area, brightness. Clears the traffic if the home moved.
 void applySettings() {
     static double lastLat = NAN;
@@ -140,10 +174,24 @@ void setup() {
     band.setColorDepth(16);
     band.createSprite(kSize, kSize / 2);
 
+    lcd.setBrightness(150);
+    drawBootScreen("Connecting to WiFi...", "", lcd.color565(220, 220, 220));
+
     config.deviceName = "Super6";
-    config.firmwareVersion = pu::Semver{0, 3, 0};
+    config.firmwareVersion = kVersion;
     config.githubRepo = "Cameloah/super6-flight-radar";
-    ProjectUtils.begin(config);
+    ProjectUtils.begin(config); // waits while WiFi connects
+
+    if (WiFi.isConnected()) {
+        drawBootScreen(WiFi.localIP().toString(), ProjectUtils.wifi().hostname() + ".local",
+                       lcd.color565(255, 255, 255));
+    } else if (ProjectUtils.wifi().portalActive()) {
+        drawBootScreen("WiFi setup", "Join '" + ProjectUtils.wifi().deviceName() + "'",
+                       lcd.color565(255, 190, 60));
+    } else {
+        drawBootScreen("No WiFi", "retrying in the background", lcd.color565(255, 190, 60));
+    }
+    bootScreenUntil = millis() + 4000;
 
     radarSettings.begin("radar", &ProjectUtils.log());
     radarSettings.define("lat", 0.0);
@@ -172,7 +220,7 @@ void loop() {
     }
 
     static uint32_t lastFrame = 0;
-    if (millis() - lastFrame >= 33) { // ~30 fps
+    if (millis() - lastFrame >= 33 && static_cast<int32_t>(millis() - bootScreenUntil) >= 0) {
         lastFrame = millis();
         Radar::View view;
         view.homeLat = radarSettings.getDouble("lat");
