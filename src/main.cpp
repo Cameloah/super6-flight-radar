@@ -15,6 +15,7 @@
 #include "BootScreen.h"
 #include "Button.h"
 #include "Display.h"
+#include "FirmwareVersion.h" // generated from the git tag by tools/firmware_version.py
 #include "IpLocation.h"
 #include "Palette.h"
 #include "Pins.h"
@@ -26,7 +27,7 @@
 
 namespace {
 
-constexpr pu::Semver kVersion{1, 0, 0};
+constexpr pu::Semver kVersion{kFirmwareMajor, kFirmwareMinor, kFirmwarePatch};
 constexpr uint32_t kFrameMs = 33;         // about 30 frames per second
 constexpr uint32_t kMaxSleepMs = 5;       // between frames; keeps the button responsive
 constexpr uint32_t kBootScreenMs = 4000;  // how long the start screen stays
@@ -65,12 +66,6 @@ class FrameCounter {
     uint32_t since_ = 0;
     uint32_t frames_ = 0;
 } frameCounter;
-
-String versionText() {
-    char text[16];
-    kVersion.format(text, sizeof(text)); // "v1.2.3"
-    return text;
-}
 
 ViewController::Area selectionArea() {
     return {settings.home(), settings.rangeKm()};
@@ -185,16 +180,16 @@ void drawFrame(uint32_t nowMs) {
 }
 
 void showConnectionOnBootScreen() {
-    const String version = versionText();
     if (WiFi.isConnected()) {
         const String host = ProjectUtils.wifi().hostname() + ".local";
-        drawBootScreen(lcd, version.c_str(), WiFi.localIP().toString().c_str(), host.c_str(),
+        drawBootScreen(lcd, kFirmwareVersionText, WiFi.localIP().toString().c_str(), host.c_str(),
                        palette::kStatusOk);
     } else if (ProjectUtils.wifi().portalActive()) {
         const String join = "Join '" + ProjectUtils.wifi().deviceName() + "'";
-        drawBootScreen(lcd, version.c_str(), "WiFi setup", join.c_str(), palette::kStatusWarning);
+        drawBootScreen(lcd, kFirmwareVersionText, "WiFi setup", join.c_str(),
+                       palette::kStatusWarning);
     } else {
-        drawBootScreen(lcd, version.c_str(), "No WiFi", "retrying in the background",
+        drawBootScreen(lcd, kFirmwareVersionText, "No WiFi", "retrying in the background",
                        palette::kStatusWarning);
     }
 }
@@ -221,7 +216,7 @@ void setup() {
     band.createSprite(lcd.width(), lcd.height() / 2);
 
     lcd.setBrightness(150);
-    drawBootScreen(lcd, versionText().c_str(), "Connecting to WiFi...", "", palette::kStatusBusy);
+    drawBootScreen(lcd, kFirmwareVersionText, "Connecting to WiFi...", "", palette::kStatusBusy);
 
     limitWifiTxPower();
     config.deviceName = "Super6";

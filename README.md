@@ -52,6 +52,18 @@ pre-commit install                  # once: formats and lints every commit
 The code style is set by `.clang-format` and checked by clang-tidy. GitHub Actions runs the
 formatting check, the unit tests, the firmware build and clang-tidy on every push and pull request.
 
+**Version:** taken from the git tag at build time (`tools/firmware_version.py`). A build from a
+tagged commit is `v1.2.3`; later commits show as `v1.2.3-4-gabc1234`, uncommitted changes add
+`-dirty`. To release: commit, tag `vX.Y.Z`, then build and attach `firmware.bin` to the GitHub
+release.
+
+**HTTPS:** server certificates are checked against Mozilla's root certificates, built into the
+firmware from `data/cert/x509_crt_bundle.bin`. Refresh it now and then with
+`uv run --with cryptography tools/gen_cert_bundle.py`; extra roots the device needs are in
+`tools/certs/`.
+
+**Library versions** are pinned exactly in `platformio.ini`; update them on purpose, then test.
+
 ## Design
 
 Built on [ProjectUtils-esp32](https://github.com/Cameloah/ProjectUtils-esp32) (WiFi portal, settings,
