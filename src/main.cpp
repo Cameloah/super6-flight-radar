@@ -9,8 +9,13 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 
+#include <algorithm>
+#include <vector>
+
 #include "AdsbClient.h"
+#include "Button.h"
 #include "Display.h"
+#include "Geo.h"
 #include "Pins.h"
 #include "Radar.h"
 #include "Runways.h"
@@ -65,23 +70,150 @@ float shownRangeKm(uint32_t nowMs) {
     return shown;
 }
 
-void handleButton() {
-    static bool wasPressed = false;
-    static uint32_t changedAt = 0;
-    const bool pressed = digitalRead(pins::kButton) == LOW;
-    if (pressed != wasPressed && millis() - changedAt > 30) { // debounce
-        wasPressed = pressed;
-        changedAt = millis();
-        if (!pressed) { // tap on release: next larger preset, after the largest back to the first
-            float next = kPresetsKm[0];
-            for (const float preset : kPresetsKm) {
-                if (preset > targetRangeKm() + 0.5F) {
-                    next = preset;
-                    break;
-                }
-            }
-            radarSettings.set("rangeKm", next);
+Button button(pins::kButton);
+
+// Button-driven view modes:
+//   Radar  - normal view around home. Tap: next range. Long: Focus on the nearest aircraft.
+//   Focus  - one aircraft selected with an info panel, the others dimmed. Tap: next aircraft
+//            (by distance). Long: Follow it. Back: Radar.
+//   Follow - the radar centre moves with the selected aircraft. Tap: next range. Back: Focus.
+enum class Mode : uint8_t { Radar, Focus, Follow };
+Mode mode = Mode::Radar;
+uint32_t selectedIcao = 0;
+
+void nextRangePreset() {
+    float next = kPresetsKm[0]; // after the largest back to the first
+    for (const float preset : kPresetsKm) {
+        if (preset > targetRangeKm() + 0.5F) {
+            next = preset;
+            break;
         }
+    }
+    radarSettings.set("rangeKm", next);
+}
+
+const Traffic::Track* findTrack(uint32_t icao) {
+    for (const Traffic::Track& track : traffic.tracks()) {
+        if (track.fix.icao == icao) {
+            return &track;
+        }
+    }
+    return nullptr;
+}
+
+// Selects the aircraft nearest to home (first == true) or the next farther one after the current
+// selection, wrapping around. Only aircraft inside the shown range count. Returns false if there
+// is none.
+bool selectAircraft(bool first) {
+    const double homeLat = radarSettings.getDouble("lat");
+    const double homeLon = radarSettings.getDouble("lon");
+    const float rangeKm = targetRangeKm();
+    std::vector<std::pair<float, uint32_t>> candidates; // distance, icao
+    for (const Traffic::Track& track : traffic.tracks()) {
+        double lat;
+        double lon;
+        traffic.position(track, millis(), lat, lon);
+        float x;
+        float y;
+        geo::toLocalKm(homeLat, homeLon, lat, lon, x, y);
+        const float dist = sqrtf(x * x + y * y);
+        if (dist <= rangeKm) {
+            candidates.emplace_back(dist, track.fix.icao);
+        }
+    }
+    if (candidates.empty()) {
+        return false;
+    }
+    std::sort(candidates.begin(), candidates.end());
+    size_t next = 0;
+    if (!first) {
+        for (size_t i = 0; i < candidates.size(); ++i) {
+            if (candidates[i].second == selectedIcao) {
+                next = (i + 1) % candidates.size();
+                break;
+            }
+        }
+    }
+    selectedIcao = candidates[next].second;
+    return true;
+}
+
+void handleButton() {
+    switch (button.poll(millis())) {
+    case Button::Gesture::Tap:
+        if (mode == Mode::Focus) {
+            selectAircraft(false);
+        } else {
+            nextRangePreset();
+        }
+        break;
+    case Button::Gesture::Long:
+        if (mode == Mode::Radar && selectAircraft(true)) {
+            mode = Mode::Focus;
+        } else if (mode == Mode::Focus) {
+            mode = Mode::Follow;
+        }
+        break;
+    case Button::Gesture::Back:
+        mode = mode == Mode::Follow ? Mode::Focus : Mode::Radar;
+        break;
+    case Button::Gesture::None:
+        break;
+    }
+}
+
+// The selected aircraft can disappear (out of the data area, or no longer received): fall back to
+// the nearest one in Focus, or to the radar when there is none.
+void checkSelection() {
+    if (mode == Mode::Radar || findTrack(selectedIcao) != nullptr) {
+        return;
+    }
+    mode = selectAircraft(true) ? Mode::Focus : Mode::Radar;
+}
+
+// Radar centre: home, or the followed aircraft. Eased like the zoom, so entering and leaving
+// Follow pans smoothly.
+void radarCentre(uint32_t nowMs, double& lat, double& lon) {
+    static double shownLat = NAN;
+    static double shownLon = NAN;
+    static uint32_t lastMs = 0;
+    lat = radarSettings.getDouble("lat");
+    lon = radarSettings.getDouble("lon");
+    const Traffic::Track* followed = mode == Mode::Follow ? findTrack(selectedIcao) : nullptr;
+    if (followed != nullptr) {
+        traffic.position(*followed, nowMs, lat, lon);
+    }
+    if (isnan(shownLat)) {
+        shownLat = lat;
+        shownLon = lon;
+    } else {
+        const double step = 1.0 - exp(-static_cast<double>(nowMs - lastMs) / kZoomTauMs);
+        shownLat += (lat - shownLat) * step;
+        shownLon += geo::wrapLon(lon - shownLon) * step;
+        lat = shownLat;
+        lon = shownLon;
+    }
+    lastMs = nowMs;
+}
+
+// The data area follows the radar centre; it is moved in steps so the query does not change
+// every frame.
+void updateQuery(double lat, double lon) {
+    constexpr float kRequeryKm = 3;
+    static double lastLat = NAN;
+    static double lastLon = NAN;
+    static float lastRange = -1;
+    const float rangeKm = targetRangeKm();
+    float dx = kRequeryKm;
+    float dy = 0;
+    if (!isnan(lastLat)) {
+        geo::toLocalKm(lastLat, lastLon, lat, lon, dx, dy);
+    }
+    if (dx * dx + dy * dy >= kRequeryKm * kRequeryKm || rangeKm != lastRange) {
+        lastLat = lat;
+        lastLon = lon;
+        lastRange = rangeKm;
+        adsb.setQuery(lat, lon, rangeKm * kFetchRangeFactor);
     }
 }
 
@@ -163,24 +295,19 @@ void drawBootScreen(const String& status, const String& detail, uint16_t statusC
     lcd.endWrite();
 }
 
-// Applies changed settings: new query area, brightness. Clears the traffic if the home moved.
+// Applies changed settings: brightness, and a new home clears the traffic (and the selection).
 void applySettings() {
     static double lastLat = NAN;
     static double lastLon = NAN;
-    static float lastRange = -1;
     static int lastBrightness = -1;
 
     const double lat = radarSettings.getDouble("lat");
     const double lon = radarSettings.getDouble("lon");
-    const float rangeKm = targetRangeKm();
-    if (lat != lastLat || lon != lastLon || rangeKm != lastRange) {
-        if (lat != lastLat || lon != lastLon) {
-            traffic.clear();
-        }
+    if (lat != lastLat || lon != lastLon) {
         lastLat = lat;
         lastLon = lon;
-        lastRange = rangeKm;
-        adsb.setQuery(lat, lon, rangeKm * kFetchRangeFactor);
+        traffic.clear();
+        mode = Mode::Radar;
     }
     const int brightness = radarSettings.getInt("brightness");
     if (brightness != lastBrightness) {
@@ -193,7 +320,7 @@ void applySettings() {
 
 void setup() {
     Serial.begin(115200);
-    pinMode(pins::kButton, INPUT_PULLUP);
+    button.begin();
 
     // Allocate the 57 KB band buffer first, while internal RAM is still in one piece.
     lcd.init();
@@ -238,7 +365,8 @@ void setup() {
     radarSettings.loadAll();
 
     buildHomePage();
-    adsb.begin(); // before applySettings(), which sets the query
+    adsb.begin();
+    updateQuery(radarSettings.getDouble("lat"), radarSettings.getDouble("lon"));
     applySettings();
     ProjectUtils.log().info("Frame buffer %s", band.getBuffer() ? "ok" : "FAILED");
 }
@@ -253,13 +381,26 @@ void loop() {
     if (adsb.takeSnapshot(snapshot)) {
         traffic.merge(snapshot);
     }
+    checkSelection();
 
     static uint32_t lastFrame = 0;
     if (millis() - lastFrame >= 33 && static_cast<int32_t>(millis() - bootScreenUntil) >= 0) {
         lastFrame = millis();
         Radar::View view;
+        radarCentre(lastFrame, view.centreLat, view.centreLon);
+        updateQuery(view.centreLat, view.centreLon);
         view.homeLat = radarSettings.getDouble("lat");
         view.homeLon = radarSettings.getDouble("lon");
+        view.markHome = mode == Mode::Follow;
+        view.focus = mode != Mode::Radar;
+        view.selectedIcao = selectedIcao;
+        const Traffic::Track* selected = view.focus ? findTrack(selectedIcao) : nullptr;
+        AdsbClient::Route route;
+        if (selected != nullptr && adsb.route(selected->fix.callsign, route)) {
+            char text[32];
+            snprintf(text, sizeof(text), "%s > %s  %s", route.from, route.to, route.toCity);
+            view.route = text;
+        }
         view.rangeKm = shownRangeKm(lastFrame);
         static char rangeLabel[12];
         snprintf(rangeLabel, sizeof(rangeLabel), "%.0f km", view.rangeKm);
@@ -268,7 +409,7 @@ void loop() {
         view.showType = radarSettings.getBool("showType");
         view.showVector = radarSettings.getBool("showVector");
         if (radarSettings.getBool("runways")) {
-            runways.setHome(view.homeLat, view.homeLon);
+            runways.setCentre(view.centreLat, view.centreLon);
             view.runways = &runways;
         }
         view.status = WiFi.isConnected() ? adsb.status() : String("WiFi setup");

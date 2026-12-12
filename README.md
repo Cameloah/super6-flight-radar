@@ -63,8 +63,14 @@ web console, OTA and GitHub-release updates) and [LovyanGFX](https://github.com/
   as `src/RunwayData.h`; regenerate with `python3 tools/gen_runways.py`.
 
 **Button**
-- Tap: next range. Double tap: cycle the detail view through the nearest aircraft.
-  Long press: unused for now.
+Three gestures: **tap**, **long press** (0.6 s, reacts while held) and **back** (a tap
+immediately followed by a long press).
+
+| Mode | Tap | Long press | Back |
+| --- | --- | --- | --- |
+| Radar | next range preset | focus on the nearest aircraft | – |
+| Focus: one aircraft highlighted, others dimmed without labels; info panel with callsign, type, altitude with climb/descent arrow, speed and route ([adsbdb.com](https://www.adsbdb.com)) | next aircraft by distance | follow it | radar |
+| Follow: the radar centre moves with the aircraft, home marked with a house | next range preset | – | focus |
 
 **Other**
 - Night dimming by time of day (NTP).
@@ -78,5 +84,5 @@ Reference projects: [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32
 - [x] Display bring-up, frame buffer, button, settings page
 - [x] adsb.fi client (background task, streamed parsing, nearest 80 aircraft)
 - [x] Radar rendering with aircraft, interpolation, trails, altitude colours, rim dots
-- [ ] Detail view and route lookup
+- [x] Focus and follow modes with detail panel and route lookup
 - [ ] Enclosure

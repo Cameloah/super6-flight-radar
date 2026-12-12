@@ -20,11 +20,33 @@ class AdsbClient {
 
     String status() const;
 
+    // Route of a flight by callsign, from adsbdb.com: departure and destination airport codes
+    // and the destination city. An unknown callsign is looked up in the background; until that
+    // is done, and when no route is known, false is returned.
+    struct Route {
+        char from[5] = {};
+        char to[5] = {};
+        char toCity[24] = {};
+    };
+    bool route(const char* callsign, Route& out);
+
   private:
     static void taskMain(void* self);
     void run();
     bool fetch(double lat, double lon, float radiusKm, TrafficSnapshot& out, String& error);
     void setStatus(const String& text);
+    void wait(uint32_t ms); // sleeps, but answers route lookups meanwhile
+    bool fetchRoute(const char* callsign, Route& out);
+
+    enum class RouteState : uint8_t { Empty, Pending, Found, None };
+    struct RouteEntry {
+        char callsign[9] = {};
+        RouteState state = RouteState::Empty;
+        Route route;
+    };
+    static constexpr int kRouteCacheSize = 8;
+    RouteEntry routes_[kRouteCacheSize];
+    int nextRouteSlot_ = 0;
 
     SemaphoreHandle_t mutex_ = nullptr;
     double lat_ = 0;

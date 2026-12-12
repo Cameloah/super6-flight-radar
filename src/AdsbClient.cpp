@@ -99,6 +99,95 @@ void AdsbClient::setStatus(const String& text) {
     status_ = text;
 }
 
+bool AdsbClient::route(const char* callsign, Route& out) {
+    if (callsign[0] == '\0') {
+        return false;
+    }
+    Lock lock(mutex_);
+    for (const RouteEntry& entry : routes_) {
+        if (entry.state != RouteState::Empty && strcmp(entry.callsign, callsign) == 0) {
+            out = entry.route;
+            return entry.state == RouteState::Found;
+        }
+    }
+    // Unknown: queue a lookup in the oldest slot
+    RouteEntry& slot = routes_[nextRouteSlot_];
+    nextRouteSlot_ = (nextRouteSlot_ + 1) % kRouteCacheSize;
+    strlcpy(slot.callsign, callsign, sizeof(slot.callsign));
+    slot.state = RouteState::Pending;
+    slot.route = Route();
+    return false;
+}
+
+void AdsbClient::wait(uint32_t ms) {
+    const uint32_t started = millis();
+    while (millis() - started < ms) {
+        char callsign[9] = {};
+        {
+            Lock lock(mutex_);
+            for (const RouteEntry& entry : routes_) {
+                if (entry.state == RouteState::Pending) {
+                    strlcpy(callsign, entry.callsign, sizeof(callsign));
+                    break;
+                }
+            }
+        }
+        if (callsign[0] == '\0' || !WiFi.isConnected()) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        Route route;
+        const bool found = fetchRoute(callsign, route);
+        Lock lock(mutex_);
+        for (RouteEntry& entry : routes_) {
+            if (entry.state == RouteState::Pending && strcmp(entry.callsign, callsign) == 0) {
+                entry.route = route;
+                entry.state = found ? RouteState::Found : RouteState::None;
+            }
+        }
+    }
+}
+
+// adsbdb.com answers {"response":{"flightroute":{"origin":{...},"destination":{...}}}}, or 404
+// with {"response":"unknown callsign"}.
+bool AdsbClient::fetchRoute(const char* callsign, Route& out) {
+    WiFiClientSecure client;
+    client.setInsecure(); // public, read-only data; see fetch()
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(8000);
+    http.setUserAgent("Super6-FlightRadar");
+    if (!http.begin(client, String("https://api.adsbdb.com/v0/callsign/") + callsign)) {
+        return false;
+    }
+    const int code = http.GET();
+    if (code != 200) {
+        http.end();
+        return false;
+    }
+    JsonDocument filter;
+    JsonObject route = filter["response"]["flightroute"].to<JsonObject>();
+    for (const char* end : {"origin", "destination"}) {
+        route[end]["iata_code"] = true;
+        route[end]["icao_code"] = true;
+        route[end]["municipality"] = true;
+    }
+    JsonDocument doc;
+    const DeserializationError err =
+        deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+    http.end();
+    JsonObject origin = doc["response"]["flightroute"]["origin"];
+    JsonObject destination = doc["response"]["flightroute"]["destination"];
+    if (err || origin.isNull() || destination.isNull()) {
+        return false;
+    }
+    // IATA codes (FRA) are the familiar ones; some airports only have an ICAO code
+    strlcpy(out.from, origin["iata_code"] | origin["icao_code"] | "", sizeof(out.from));
+    strlcpy(out.to, destination["iata_code"] | destination["icao_code"] | "", sizeof(out.to));
+    strlcpy(out.toCity, destination["municipality"] | "", sizeof(out.toCity));
+    return out.from[0] != '\0' || out.to[0] != '\0';
+}
+
 void AdsbClient::taskMain(void* self) {
     static_cast<AdsbClient*>(self)->run();
 }
@@ -137,10 +226,10 @@ void AdsbClient::run() {
                 status_ = String(count) + " aircraft, " + String(millis() - started) + " ms";
             }
             const uint32_t elapsed = millis() - started;
-            vTaskDelay(pdMS_TO_TICKS(elapsed < kPollIntervalMs ? kPollIntervalMs - elapsed : 0));
+            wait(elapsed < kPollIntervalMs ? kPollIntervalMs - elapsed : 0);
         } else {
             setStatus("error: " + error);
-            vTaskDelay(pdMS_TO_TICKS(kErrorBackoffMs));
+            wait(kErrorBackoffMs);
         }
     }
 }
@@ -182,7 +271,8 @@ bool AdsbClient::fetch(double lat, double lon, float radiusKm, TrafficSnapshot& 
     }
     JsonDocument filter;
     for (const char* key : {"hex", "flight", "t", "lat", "lon", "alt_baro", "gs", "track",
-                            "seen_pos", "dst", "dbFlags", "category"}) {
+                            "seen_pos", "dst", "dbFlags", "category", "desc", "baro_rate",
+                            "geom_rate"}) {
         filter[key] = true;
     }
 
@@ -211,6 +301,7 @@ bool AdsbClient::fetch(double lat, double lon, float radiusKm, TrafficSnapshot& 
         fix.icao = parseHex(ac["hex"]);
         copyTrimmed(fix.callsign, sizeof(fix.callsign), ac["flight"]);
         copyTrimmed(fix.type, sizeof(fix.type), ac["t"]);
+        copyTrimmed(fix.desc, sizeof(fix.desc), ac["desc"]);
         fix.lat = ac["lat"];
         fix.lon = ac["lon"];
         if (ac["alt_baro"].is<const char*>()) {
@@ -225,6 +316,12 @@ bool AdsbClient::fetch(double lat, double lon, float radiusKm, TrafficSnapshot& 
             fix.hasVelocity = true;
         }
         fix.seenPosS = ac["seen_pos"] | 0.0F;
+        for (const char* rateKey : {"baro_rate", "geom_rate"}) {
+            if (!fix.hasRate && ac[rateKey].is<int>()) {
+                fix.rateFpm = constrain(ac[rateKey].as<int>(), -32000, 32000);
+                fix.hasRate = true;
+            }
+        }
         fix.military = (ac["dbFlags"] | 0) & 1;
         fix.rotorcraft = strcmp(ac["category"] | "", "A7") == 0;
         const float distance = ac["dst"] | 0.0F;

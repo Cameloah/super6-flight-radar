@@ -12,6 +12,9 @@
 class Radar {
   public:
     struct View {
+        double centreLat = 0; // radar centre: home, or the followed aircraft
+        double centreLon = 0;
+        bool markHome = false; // centre is not home: show a home marker at homeLat/homeLon
         double homeLat = 0;
         double homeLon = 0;
         float rangeKm = 10;  // distance at the outer ring
@@ -21,6 +24,10 @@ class Radar {
         const Runways* runways = nullptr; // drawn under the traffic if set
         const char* rangeLabel = "";
         String status;       // shown when there is no traffic to show
+        // Focus: the selected aircraft is highlighted with an info panel, the others dimmed
+        bool focus = false;
+        uint32_t selectedIcao = 0;
+        String route;        // of the selected aircraft, e.g. "FRA > JFK  New York"; may be empty
     };
 
     void draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traffic, const View& view,
@@ -30,8 +37,11 @@ class Radar {
 
   private:
     void drawScope(LGFX_Sprite& gfx, const View& view, uint32_t nowMs);
+    enum class Emphasis : uint8_t { Normal, Dimmed, Selected };
     void drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::Track& track,
-                   const View& view, uint32_t nowMs);
+                   const View& view, uint32_t nowMs, Emphasis emphasis);
+    void drawHomeMarker(LGFX_Sprite& gfx, const View& view);
+    void drawInfoPanel(LGFX_Sprite& gfx, const Traffic::Track& track, const View& view);
 
     int cy_ = 120; // y of the radar centre in the current band
 };

@@ -11,6 +11,12 @@ constexpr float kRimMaxFactor = 1.6F; // ... if closer than this many ranges
 constexpr int kLineHeight = 8;        // label lines, Font0
 constexpr float kRotorRadius = 7;      // helicopter rotor blade length, px
 constexpr float kRotorDegPerMs = 0.3F; // rotor animation speed
+constexpr float kDimFactor = 0.35F;    // other aircraft in focus mode
+constexpr int kSelectRadius = 10;      // ring around the selected aircraft
+// Info panel in focus mode, relative to the radar centre (the box stays inside the round screen)
+constexpr int kPanelHalfWidth = 80;
+constexpr int kPanelTop = 30;
+constexpr int kPanelBottom = 87;
 
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
@@ -89,20 +95,23 @@ void Radar::drawScope(LGFX_Sprite& gfx, const View& view, uint32_t nowMs) {
     gfx.drawString("N", kCenter, cy_ - kRadius + 14);
     gfx.setTextColor(kText);
     gfx.drawString(view.rangeLabel, kCenter, cy_ + kRadius - 14);
-    gfx.fillCircle(kCenter, cy_, 2, rgb(220, 220, 220));
+    if (!view.markHome) {
+        gfx.fillCircle(kCenter, cy_, 2, rgb(220, 220, 220)); // home
+    }
 }
 
 void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::Track& track,
-                      const View& view, uint32_t nowMs) {
+                      const View& view, uint32_t nowMs, Emphasis emphasis) {
     const float pxPerKm = kRadius / view.rangeKm;
-    const uint16_t color = altitudeColor(track.fix);
+    const uint16_t color =
+        emphasis == Emphasis::Dimmed ? dim(altitudeColor(track.fix), kDimFactor) : altitudeColor(track.fix);
 
     double lat;
     double lon;
     traffic.position(track, nowMs, lat, lon);
     float xKm;
     float yKm;
-    geo::toLocalKm(view.homeLat, view.homeLon, lat, lon, xKm, yKm);
+    geo::toLocalKm(view.centreLat, view.centreLon, lat, lon, xKm, yKm);
     const float distKm = sqrtf(xKm * xKm + yKm * yKm);
 
     if (distKm > view.rangeKm) {
@@ -121,7 +130,7 @@ void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::T
     for (int i = track.trailCount - 1; i >= 0; --i) {
         float tx;
         float ty;
-        geo::toLocalKm(view.homeLat, view.homeLon, track.trailLat[i], track.trailLon[i], tx, ty);
+        geo::toLocalKm(view.centreLat, view.centreLon, track.trailLat[i], track.trailLon[i], tx, ty);
         const float px = kCenter + tx * pxPerKm;
         const float py = cy_ - ty * pxPerKm;
         const float fade = 0.55F * (i + 1) / (track.trailCount + 1);
@@ -157,6 +166,14 @@ void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::T
         gfx.fillCircle(x, y, 3, color);
     }
 
+    if (emphasis == Emphasis::Selected) {
+        gfx.drawCircle(x, y, kSelectRadius, rgb(230, 230, 230)); // details are in the info panel
+        return;
+    }
+    if (emphasis == Emphasis::Dimmed) {
+        return; // no label
+    }
+
     // Label on the side facing the centre, so it stays on the round screen: callsign, and the
     // aircraft type below it (dimmer). Without a callsign the type takes the first line.
     const bool hasCallsign = track.fix.callsign[0] != '\0';
@@ -189,8 +206,21 @@ void Radar::draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traff
         if (view.runways != nullptr) {
             view.runways->draw(band, kCenter, cy_, kRadius / view.rangeKm, view.rangeKm);
         }
+        if (view.markHome) {
+            drawHomeMarker(band, view);
+        }
+        const Traffic::Track* selected = nullptr;
         for (const Traffic::Track& track : traffic.tracks()) {
-            drawTrack(band, traffic, track, view, nowMs);
+            if (view.focus && track.fix.icao == view.selectedIcao) {
+                selected = &track; // drawn last, on top
+            } else {
+                drawTrack(band, traffic, track, view, nowMs,
+                          view.focus ? Emphasis::Dimmed : Emphasis::Normal);
+            }
+        }
+        if (selected != nullptr) {
+            drawTrack(band, traffic, *selected, view, nowMs, Emphasis::Selected);
+            drawInfoPanel(band, *selected, view);
         }
         if (traffic.tracks().empty() && view.status.length() > 0) {
             band.setFont(&fonts::Font0);
@@ -199,5 +229,83 @@ void Radar::draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traff
             band.drawString(view.status, kCenter, cy_ + 24);
         }
         band.pushSprite(&lcd, 0, top);
+    }
+}
+
+void Radar::drawHomeMarker(LGFX_Sprite& gfx, const View& view) {
+    float xKm;
+    float yKm;
+    geo::toLocalKm(view.centreLat, view.centreLon, view.homeLat, view.homeLon, xKm, yKm);
+    if (xKm * xKm + yKm * yKm > view.rangeKm * view.rangeKm) {
+        return;
+    }
+    const float pxPerKm = kRadius / view.rangeKm;
+    const int x = kCenter + xKm * pxPerKm;
+    const int y = cy_ - yKm * pxPerKm;
+    // Small house: square with a roof
+    const uint16_t color = rgb(220, 220, 220);
+    gfx.drawRect(x - 3, y - 1, 7, 5, color);
+    gfx.drawLine(x - 4, y - 1, x, y - 5, color);
+    gfx.drawLine(x, y - 5, x + 4, y - 1, color);
+}
+
+// Box in the lower half: callsign, type in words, altitude with climb/descent arrow and speed,
+// and the route if known.
+void Radar::drawInfoPanel(LGFX_Sprite& gfx, const Traffic::Track& track, const View& view) {
+    const AircraftFix& fix = track.fix;
+    const int top = cy_ + kPanelTop;
+    gfx.fillRoundRect(kCenter - kPanelHalfWidth, top, kPanelHalfWidth * 2, kPanelBottom - kPanelTop, 6,
+                      kBackground);
+    gfx.drawRoundRect(kCenter - kPanelHalfWidth, top, kPanelHalfWidth * 2, kPanelBottom - kPanelTop, 6,
+                      kRing);
+    const uint16_t color = altitudeColor(fix);
+    const uint16_t textColor = rgb(200, 210, 205);
+    gfx.setTextDatum(middle_center);
+
+    gfx.setFont(&fonts::Font2);
+    gfx.setTextColor(fix.military ? rgb(255, 60, 60) : color);
+    const char* name = fix.callsign[0] != '\0' ? fix.callsign : (fix.type[0] != '\0' ? fix.type : "?");
+    gfx.drawString(name, kCenter, top + 10);
+
+    gfx.setFont(&fonts::Font0);
+    gfx.setTextColor(textColor);
+    gfx.drawString(fix.desc[0] != '\0' ? fix.desc : fix.type, kCenter, top + 24);
+
+    // Altitude, then an arrow when climbing or descending, then the ground speed
+    char alt[16];
+    if (fix.onGround) {
+        strlcpy(alt, "GND", sizeof(alt));
+    } else if (fix.hasAlt) {
+        snprintf(alt, sizeof(alt), "%ld ft", static_cast<long>(fix.altFt));
+    } else {
+        strlcpy(alt, "alt ?", sizeof(alt));
+    }
+    char speed[12] = "";
+    if (fix.hasVelocity) {
+        snprintf(speed, sizeof(speed), "%d kt", static_cast<int>(lroundf(fix.gsKt)));
+    }
+    constexpr int kArrowGap = 14; // room for the arrow between the two values
+    const int altWidth = gfx.textWidth(alt);
+    const int total = altWidth + kArrowGap + gfx.textWidth(speed);
+    const int left = kCenter - total / 2;
+    const int rowY = top + 35;
+    gfx.setTextDatum(middle_left);
+    gfx.setTextColor(color);
+    gfx.drawString(alt, left, rowY);
+    const int ax = left + altWidth + kArrowGap / 2;
+    if (fix.hasRate && !fix.onGround && abs(fix.rateFpm) >= 300) {
+        if (fix.rateFpm > 0) {
+            gfx.fillTriangle(ax, rowY - 4, ax - 3, rowY + 2, ax + 3, rowY + 2, color);
+        } else {
+            gfx.fillTriangle(ax, rowY + 4, ax - 3, rowY - 2, ax + 3, rowY - 2, color);
+        }
+    }
+    gfx.setTextColor(textColor);
+    gfx.drawString(speed, left + altWidth + kArrowGap, rowY);
+
+    if (view.route.length() > 0) {
+        gfx.setTextDatum(middle_center);
+        gfx.setTextColor(kText);
+        gfx.drawString(view.route, kCenter, top + 47);
     }
 }
