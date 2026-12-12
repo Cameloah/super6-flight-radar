@@ -1,18 +1,11 @@
 #include "Button.h"
 
-#include <Arduino.h>
-
-void Button::begin() {
-    pinMode(pin_, INPUT_PULLUP);
-}
-
-Button::Gesture Button::poll(uint32_t nowMs) {
+Button::Gesture Button::update(bool pressed, uint32_t nowMs) {
     // A waiting tap is due first; a press that came in meanwhile is handled on the next call.
     if (tapPending_ && nowMs - tapReleasedAtMs_ >= kBackWindowMs) {
         tapPending_ = false;
         return Gesture::Tap;
     }
-    const bool pressed = digitalRead(pin_) == LOW;
     if (pressed != pressed_ && nowMs - changedAtMs_ > kDebounceMs) {
         pressed_ = pressed;
         changedAtMs_ = nowMs;

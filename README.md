@@ -41,6 +41,17 @@ On first start the device opens a WiFi access point (`Super6 …`). Connect and 
 Location, range and brightness are set on the device's home page. "Locate me" fills in an
 approximate location from the public IP address (ip-api.com); fine-tune it by hand if needed.
 
+## Development
+
+```sh
+pio test -e native                  # unit tests on the host (gestures, geometry, traffic)
+python3 scripts/run_clang_tidy.py   # static analysis with the rules in .clang-tidy
+pre-commit install                  # once: formats and lints every commit
+```
+
+The code style is set by `.clang-format` and checked by clang-tidy. GitHub Actions runs the
+formatting check, the unit tests, the firmware build and clang-tidy on every push and pull request.
+
 ## Design
 
 Built on [ProjectUtils-esp32](https://github.com/Cameloah/ProjectUtils-esp32) (WiFi portal, settings,

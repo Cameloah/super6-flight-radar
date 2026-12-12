@@ -3,32 +3,33 @@
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 
+#include <vector>
+
+#include "Geo.h"
 #include "Runways.h"
 #include "Traffic.h"
 
 // Draws the radar scope and the traffic on the 240x240 display. The frame is drawn into a sprite
 // of full width and part height (e.g. 240x120) band by band, so a full frame buffer is not needed
-// and nothing is drawn on the panel itself: no flicker.
+// and nothing is drawn on the panel itself: no flicker. Positions are worked out once per frame
+// and shared by the bands.
 class Radar {
   public:
     struct View {
-        double centreLat = 0; // radar centre: home, or the followed aircraft
-        double centreLon = 0;
-        bool markHome = false; // centre is not home: show a home marker at homeLat/homeLon
-        double homeLat = 0;
-        double homeLon = 0;
-        float rangeKm = 10;  // distance at the outer ring
+        geo::LatLon centre;    // radar centre: home, or the followed aircraft
+        geo::LatLon home;      //
+        bool markHome = false; // centre is not home: show a house at `home`
+        float rangeKm = 10;    // distance at the outer ring
         bool sweep = true;
-        bool showType = true; // aircraft type below the callsign
-        bool showVector = true; // heading line ahead of the aircraft, length by speed
-        bool metric = false;    // altitude in m and speed in km/h instead of ft and kt
+        bool showType = true;             // aircraft type below the callsign
+        bool showVector = true;           // heading line ahead of the aircraft, length by speed
+        bool metric = false;              // altitude in m and speed in km/h instead of ft and kt
         const Runways* runways = nullptr; // drawn under the traffic if set
-        const char* rangeLabel = "";
-        String status;       // shown when there is no traffic to show
+        const char* status = "";          // shown when there is no traffic to show
         // Focus: the selected aircraft is highlighted with an info panel, the others dimmed
         bool focus = false;
         uint32_t selectedIcao = 0;
-        String route;        // of the selected aircraft, e.g. "FRA > JFK  New York"; may be empty
+        const char* route = ""; // of the selected aircraft, e.g. "FRA > JFK  New York"
     };
 
     void draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traffic, const View& view,
@@ -37,17 +38,38 @@ class Radar {
     static uint16_t altitudeColor(const AircraftFix& fix);
 
   private:
-    void drawScope(LGFX_Sprite& gfx, const View& view, uint32_t nowMs);
     enum class Emphasis : uint8_t { Normal, Dimmed, Selected };
-    void drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::Track& track,
-                   const View& view, uint32_t nowMs, Emphasis emphasis);
-    void drawHomeMarker(LGFX_Sprite& gfx, const View& view);
-    void updatePanelSide(const Traffic& traffic, const Traffic::Track& selected, const View& view,
-                         uint32_t nowMs);
-    int panelTop() const;
-    void drawPanelBox(LGFX_Sprite& gfx);
-    void drawPanelText(LGFX_Sprite& gfx, const Traffic::Track& track, const View& view);
 
-    int cy_ = 120; // y of the radar centre in the current band
+    // One aircraft as it appears in this frame. Screen offsets are in pixels from the radar
+    // centre, x to the right and y down.
+    struct Blip {
+        const AircraftFix* fix = nullptr;
+        geo::Vec2 px;
+        bool onRim = false; // beyond the range: drawn as a dot on the outer ring
+        uint16_t color = 0;
+        Emphasis emphasis = Emphasis::Normal;
+        geo::Vec2 trail[Traffic::kTrailLength];
+        int trailCount = 0;
+    };
+
+    void project(const Traffic& traffic, const View& view, uint32_t nowMs);
+    void updatePanelSide(const Blip& selected);
+
+    // Drawing; `origin` is where the radar centre is in the sprite.
+    void drawScope(LGFX_Sprite& gfx, geo::Vec2 origin, const View& view, uint32_t nowMs) const;
+    void drawHomeMarker(LGFX_Sprite& gfx, geo::Vec2 origin, const View& view) const;
+    void drawBlip(LGFX_Sprite& gfx, geo::Vec2 origin, const Blip& blip, const View& view,
+                  uint32_t nowMs) const;
+    void drawTrail(LGFX_Sprite& gfx, geo::Vec2 origin, const Blip& blip) const;
+    void drawSymbol(LGFX_Sprite& gfx, geo::Vec2 at, const Blip& blip, const View& view,
+                    uint32_t nowMs) const;
+    void drawLabel(LGFX_Sprite& gfx, geo::Vec2 at, const Blip& blip, const View& view) const;
+    void drawPanelBox(LGFX_Sprite& gfx, geo::Vec2 origin) const;
+    void drawPanelText(LGFX_Sprite& gfx, geo::Vec2 origin, const AircraftFix& fix,
+                       const View& view) const;
+    int panelTop(geo::Vec2 origin) const;
+
+    std::vector<Blip> blips_; // this frame's aircraft; reused, so it allocates only once
+    const Blip* selected_ = nullptr;
     bool panelUp_ = false; // info panel in the upper half (the selected aircraft is in the lower)
 };
