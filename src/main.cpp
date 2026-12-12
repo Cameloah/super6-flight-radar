@@ -34,18 +34,33 @@ Radar radar;
 constexpr int kSize = 240;
 // Data is requested for a larger radius than shown, for the dots at the rim
 constexpr float kFetchRangeFactor = 1.6F;
-const float kRangesKm[] = {5, 10, 25, 50, 100};
-const char* const kRangeNames[] = {"5 km", "10 km", "25 km", "50 km", "100 km"};
-constexpr int kRangeCount = sizeof(kRangesKm) / sizeof(kRangesKm[0]);
+// Range at the outer ring: any value in this span from the web slider, presets from the button
+constexpr float kMinRangeKm = 2;
+constexpr float kMaxRangeKm = 150;
+const float kPresetsKm[] = {5, 10, 25, 50, 100};
+// Zoom animation: the shown range closes ~63 % of the gap to the set range every kZoomTauMs
+constexpr float kZoomTauMs = 150;
 
-int rangeIndex() {
-    const String name = radarSettings.getString("range");
-    for (int i = 0; i < kRangeCount; ++i) {
-        if (name == kRangeNames[i]) {
-            return i;
+float targetRangeKm() {
+    return constrain(radarSettings.getFloat("rangeKm"), kMinRangeKm, kMaxRangeKm);
+}
+
+// Moves the shown range towards the set one; evenly in log scale, so zooming feels uniform.
+float shownRangeKm(uint32_t nowMs) {
+    static float shown = 0;
+    static uint32_t lastMs = 0;
+    const float target = targetRangeKm();
+    if (shown <= 0) {
+        shown = target;
+    } else {
+        const float step = 1.0F - expf(-static_cast<float>(nowMs - lastMs) / kZoomTauMs);
+        shown *= powf(target / shown, step);
+        if (fabsf(shown - target) < target * 0.002F) {
+            shown = target;
         }
     }
-    return 1;
+    lastMs = nowMs;
+    return shown;
 }
 
 void handleButton() {
@@ -55,8 +70,15 @@ void handleButton() {
     if (pressed != wasPressed && millis() - changedAt > 30) { // debounce
         wasPressed = pressed;
         changedAt = millis();
-        if (!pressed) { // tap on release: next range
-            radarSettings.set("range", kRangeNames[(rangeIndex() + 1) % kRangeCount]);
+        if (!pressed) { // tap on release: next larger preset, after the largest back to the first
+            float next = kPresetsKm[0];
+            for (const float preset : kPresetsKm) {
+                if (preset > targetRangeKm() + 0.5F) {
+                    next = preset;
+                    break;
+                }
+            }
+            radarSettings.set("rangeKm", next);
         }
     }
 }
@@ -95,7 +117,7 @@ void buildHomePage() {
     home.button("Locate me (approximate)", locateByIp);
     home.value("Location", []() { return locationStatus; });
     home.section("Display");
-    home.select(radarSettings, "range", "Range", {"5 km", "10 km", "25 km", "50 km", "100 km"});
+    home.slider(radarSettings, "rangeKm", "Range").min(kMinRangeKm).max(kMaxRangeKm).step(1).unit("km");
     home.slider(radarSettings, "brightness", "Brightness").unit("%");
     home.toggle(radarSettings, "sweep", "Radar sweep");
     home.toggle(radarSettings, "showType", "Aircraft type in labels");
@@ -146,7 +168,7 @@ void applySettings() {
 
     const double lat = radarSettings.getDouble("lat");
     const double lon = radarSettings.getDouble("lon");
-    const float rangeKm = kRangesKm[rangeIndex()];
+    const float rangeKm = targetRangeKm();
     if (lat != lastLat || lon != lastLon || rangeKm != lastRange) {
         if (lat != lastLat || lon != lastLon) {
             traffic.clear();
@@ -203,7 +225,7 @@ void setup() {
     radarSettings.begin("radar", &ProjectUtils.log());
     radarSettings.define("lat", 0.0);
     radarSettings.define("lon", 0.0);
-    radarSettings.define("range", "10 km");
+    radarSettings.define("rangeKm", 10.0F);
     radarSettings.define("brightness", 60);
     radarSettings.define("sweep", true);
     radarSettings.define("showType", true);
@@ -232,8 +254,10 @@ void loop() {
         Radar::View view;
         view.homeLat = radarSettings.getDouble("lat");
         view.homeLon = radarSettings.getDouble("lon");
-        view.rangeKm = kRangesKm[rangeIndex()];
-        view.rangeLabel = kRangeNames[rangeIndex()];
+        view.rangeKm = shownRangeKm(lastFrame);
+        static char rangeLabel[12];
+        snprintf(rangeLabel, sizeof(rangeLabel), "%.0f km", view.rangeKm);
+        view.rangeLabel = rangeLabel;
         view.sweep = radarSettings.getBool("sweep");
         view.showType = radarSettings.getBool("showType");
         view.status = WiFi.isConnected() ? adsb.status() : String("WiFi setup");
