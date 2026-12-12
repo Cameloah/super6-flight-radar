@@ -45,6 +45,7 @@ constexpr float kFetchRangeFactor = 1.6F;
 constexpr float kMinRangeKm = 2;
 constexpr float kMaxRangeKm = 150;
 const float kPresetsKm[] = {5, 10, 25, 50, 100};
+constexpr uint32_t kFrameMs = 33; // about 30 frames per second
 // Zoom animation: the shown range closes ~63 % of the gap to the set range every kZoomTauMs
 constexpr float kZoomTauMs = 150;
 
@@ -384,7 +385,14 @@ void loop() {
     checkSelection();
 
     static uint32_t lastFrame = 0;
-    if (millis() - lastFrame >= 33 && static_cast<int32_t>(millis() - bootScreenUntil) >= 0) {
+    const uint32_t sinceFrame = millis() - lastFrame;
+    if (sinceFrame < kFrameMs || static_cast<int32_t>(millis() - bootScreenUntil) < 0) {
+        // Sleep instead of spinning so the core idles between frames; short
+        // enough that button presses are still sampled every few ms.
+        delay(sinceFrame < kFrameMs ? std::min<uint32_t>(kFrameMs - sinceFrame, 5) : 5);
+        return;
+    }
+    {
         lastFrame = millis();
         Radar::View view;
         radarCentre(lastFrame, view.centreLat, view.centreLon);
