@@ -9,5 +9,7 @@ constexpr int kLcdCs = 10;   // LCD "CS"
 constexpr int kLcdDc = 9;    // LCD "DC"
 constexpr int kLcdRst = 8;   // LCD "RST"
 constexpr int kLcdBl = 7;    // LCD "BL" (PWM brightness)
-constexpr int kButton = 4;   // push button to GND, internal pull-up
+// The board's BOOT button (GPIO 0 to GND). Only read after start-up: held while powering on or
+// resetting, it starts the USB bootloader instead of the firmware.
+constexpr int kButton = 0;
 } // namespace pins

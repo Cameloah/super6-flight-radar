@@ -41,7 +41,12 @@ class Radar {
     void drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::Track& track,
                    const View& view, uint32_t nowMs, Emphasis emphasis);
     void drawHomeMarker(LGFX_Sprite& gfx, const View& view);
-    void drawInfoPanel(LGFX_Sprite& gfx, const Traffic::Track& track, const View& view);
+    void updatePanelSide(const Traffic& traffic, const Traffic::Track& selected, const View& view,
+                         uint32_t nowMs);
+    int panelTop() const;
+    void drawPanelBox(LGFX_Sprite& gfx);
+    void drawPanelText(LGFX_Sprite& gfx, const Traffic::Track& track, const View& view);
 
     int cy_ = 120; // y of the radar centre in the current band
+    bool panelUp_ = false; // info panel in the upper half (the selected aircraft is in the lower)
 };

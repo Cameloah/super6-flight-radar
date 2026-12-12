@@ -9,7 +9,7 @@ Aircraft data comes over WiFi from crowdsourced ADS-B networks (no radio receive
 | --- | --- |
 | MCU | ESP32-S3 Super Mini (ESP32-S3FN8: 8 MB flash, **no PSRAM**) |
 | Display | Waveshare 1.28" LCD Module, GC9A01, 240×240, SPI, no touch |
-| Input | One push button to GND |
+| Input | The board's BOOT button (GPIO 0) |
 | Housing | 3D printed, sources in [`enclosure/`](enclosure) |
 
 ### Wiring
@@ -24,7 +24,9 @@ Aircraft data comes over WiFi from crowdsourced ADS-B networks (no radio receive
 | DC | 9 | |
 | RST | 8 | |
 | BL | 7 | PWM brightness |
-| **Button** | 4 | other side to GND, internal pull-up |
+
+The button is the board's own BOOT button (GPIO 0), so it needs no wiring. Holding it while
+powering on or resetting starts the USB bootloader instead of the firmware.
 
 Pins are defined in [`include/Pins.h`](include/Pins.h).
 

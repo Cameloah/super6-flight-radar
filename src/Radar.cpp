@@ -17,6 +17,7 @@ constexpr int kSelectRadius = 10;      // ring around the selected aircraft
 constexpr int kPanelHalfWidth = 80;
 constexpr int kPanelTop = 30;
 constexpr int kPanelBottom = 87;
+constexpr float kPanelSwitchPx = 15;   // the panel changes sides once the aircraft is this far past the middle
 
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
@@ -199,6 +200,18 @@ void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::T
 void Radar::draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traffic,
                  const View& view, uint32_t nowMs) {
     // The scene is drawn once per band into the same buffer and pushed band by band.
+    const Traffic::Track* selected = nullptr;
+    if (view.focus) {
+        for (const Traffic::Track& track : traffic.tracks()) {
+            if (track.fix.icao == view.selectedIcao) {
+                selected = &track;
+            }
+        }
+    }
+    if (selected != nullptr) {
+        updatePanelSide(traffic, *selected, view, nowMs);
+    }
+
     const int bandHeight = band.height();
     for (int top = 0; top < lcd.height(); top += bandHeight) {
         cy_ = kCenter - top;
@@ -209,18 +222,20 @@ void Radar::draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traff
         if (view.markHome) {
             drawHomeMarker(band, view);
         }
-        const Traffic::Track* selected = nullptr;
+        // Focus: panel background first, so the dimmed aircraft stay visible through it; the
+        // selected aircraft and the panel text go on top.
+        if (selected != nullptr) {
+            drawPanelBox(band);
+        }
         for (const Traffic::Track& track : traffic.tracks()) {
-            if (view.focus && track.fix.icao == view.selectedIcao) {
-                selected = &track; // drawn last, on top
-            } else {
+            if (&track != selected) {
                 drawTrack(band, traffic, track, view, nowMs,
                           view.focus ? Emphasis::Dimmed : Emphasis::Normal);
             }
         }
         if (selected != nullptr) {
             drawTrack(band, traffic, *selected, view, nowMs, Emphasis::Selected);
-            drawInfoPanel(band, *selected, view);
+            drawPanelText(band, *selected, view);
         }
         if (traffic.tracks().empty() && view.status.length() > 0) {
             band.setFont(&fonts::Font0);
@@ -249,15 +264,41 @@ void Radar::drawHomeMarker(LGFX_Sprite& gfx, const View& view) {
     gfx.drawLine(x, y - 5, x + 4, y - 1, color);
 }
 
-// Box in the lower half: callsign, type in words, altitude with climb/descent arrow and speed,
-// and the route if known.
-void Radar::drawInfoPanel(LGFX_Sprite& gfx, const Traffic::Track& track, const View& view) {
-    const AircraftFix& fix = track.fix;
-    const int top = cy_ + kPanelTop;
+// The info panel goes to the half away from the selected aircraft, with some hysteresis so it
+// does not flip back and forth while the aircraft crosses the middle.
+void Radar::updatePanelSide(const Traffic& traffic, const Traffic::Track& selected, const View& view,
+                            uint32_t nowMs) {
+    double lat;
+    double lon;
+    traffic.position(selected, nowMs, lat, lon);
+    float xKm;
+    float yKm;
+    geo::toLocalKm(view.centreLat, view.centreLon, lat, lon, xKm, yKm);
+    const float yPx = -yKm * kRadius / view.rangeKm; // screen y below the centre, px
+    if (yPx > kPanelSwitchPx) {
+        panelUp_ = true;
+    } else if (yPx < -kPanelSwitchPx) {
+        panelUp_ = false;
+    }
+}
+
+int Radar::panelTop() const {
+    return panelUp_ ? cy_ - kPanelBottom : cy_ + kPanelTop;
+}
+
+void Radar::drawPanelBox(LGFX_Sprite& gfx) {
+    const int top = panelTop();
     gfx.fillRoundRect(kCenter - kPanelHalfWidth, top, kPanelHalfWidth * 2, kPanelBottom - kPanelTop, 6,
                       kBackground);
     gfx.drawRoundRect(kCenter - kPanelHalfWidth, top, kPanelHalfWidth * 2, kPanelBottom - kPanelTop, 6,
                       kRing);
+}
+
+// Panel content: callsign, type in words, altitude with climb/descent arrow and speed, and the
+// route if known.
+void Radar::drawPanelText(LGFX_Sprite& gfx, const Traffic::Track& track, const View& view) {
+    const AircraftFix& fix = track.fix;
+    const int top = panelTop();
     const uint16_t color = altitudeColor(fix);
     const uint16_t textColor = rgb(200, 210, 205);
     gfx.setTextDatum(middle_center);
