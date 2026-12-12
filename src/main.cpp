@@ -33,7 +33,7 @@ AdsbClient adsb;
 uint32_t frameTimeUs = 0; // time to draw and send the last frame
 uint32_t bootScreenUntil = 0; // the start screen stays until then, then the radar takes over
 
-constexpr pu::Semver kVersion{0, 4, 0};
+constexpr pu::Semver kVersion{0, 5, 0};
 Traffic traffic;
 Radar radar;
 Runways runways;
