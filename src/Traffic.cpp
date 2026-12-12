@@ -2,36 +2,55 @@
 
 #include <algorithm>
 
-#include "Geo.h"
-
 namespace {
 
 constexpr uint32_t kMaxPredictMs = 30000; // stop extrapolating stale positions
 constexpr uint32_t kDropAfterMs = 20000;  // forget aircraft missing from snapshots
 constexpr float kMaxPositionAgeS = 30.0F; // ignore positions older than this
 constexpr uint32_t kCorrectionMs = 1500;  // time to blend into a new position
-constexpr float kTrailMinStepKm = 0.15F;
+constexpr float kTrailMinStepKm = 0.15F;  // trail points closer than this are skipped
 
 } // namespace
 
-void Traffic::predict(const Track& track, uint32_t nowMs, double& lat, double& lon) const {
-    lat = track.fix.lat;
-    lon = track.fix.lon;
-    if (!track.fix.hasVelocity || track.fix.onGround) {
-        return;
+geo::LatLon Traffic::predict(const Track& track, uint32_t nowMs) {
+    if (!track.fix.isMoving()) {
+        return track.fix.position;
     }
     const uint32_t ageMs = std::min(nowMs - track.fixAtMs, kMaxPredictMs);
-    geo::move(lat, lon, track.fix.trackDeg, track.fix.gsKt * geo::kKnotsToKmPerS * ageMs / 1000.0F);
+    const float distKm = track.fix.gsKt * geo::kKnotsToKmPerS * static_cast<float>(ageMs) / 1000.0F;
+    return geo::move(track.fix.position, track.fix.trackDeg, distKm);
 }
 
-void Traffic::position(const Track& track, uint32_t nowMs, double& lat, double& lon) const {
-    predict(track, nowMs, lat, lon);
-    const uint32_t sinceCorrection = nowMs - track.corrAtMs;
+geo::LatLon Traffic::position(const Track& track, uint32_t nowMs) const {
+    geo::LatLon shown = predict(track, nowMs);
+    const uint32_t sinceCorrection = nowMs - track.correctionAtMs;
     if (sinceCorrection < kCorrectionMs) {
         const double weight = 1.0 - static_cast<double>(sinceCorrection) / kCorrectionMs;
-        lat += track.corrLat * weight;
-        lon += track.corrLon * weight;
+        shown.lat += track.correction.lat * weight;
+        shown.lon += track.correction.lon * weight;
     }
+    return shown;
+}
+
+const Traffic::Track* Traffic::find(uint32_t icao) const {
+    const auto it = std::find_if(tracks_.begin(), tracks_.end(),
+                                 [icao](const Track& track) { return track.fix.icao == icao; });
+    return it != tracks_.end() ? &*it : nullptr;
+}
+
+// Remembers the previous true position, unless the aircraft has hardly moved since the last one.
+void Traffic::extendTrail(Track& track, geo::LatLon previousFix) {
+    if (track.trailCount > 0) {
+        const geo::LatLon newest = track.trail[track.trailCount - 1];
+        if (geo::toLocalKm(previousFix, newest).length() <= kTrailMinStepKm) {
+            return;
+        }
+    }
+    if (track.trailCount == kTrailLength) {
+        std::copy(track.trail + 1, track.trail + kTrailLength, track.trail);
+        --track.trailCount;
+    }
+    track.trail[track.trailCount++] = previousFix;
 }
 
 void Traffic::merge(const TrafficSnapshot& snapshot) {
@@ -42,7 +61,7 @@ void Traffic::merge(const TrafficSnapshot& snapshot) {
         }
         const uint32_t fixAt = now - static_cast<uint32_t>(fix.seenPosS * 1000.0F);
         auto it = std::find_if(tracks_.begin(), tracks_.end(),
-                               [&](const Track& t) { return t.fix.icao == fix.icao; });
+                               [&](const Track& track) { return track.fix.icao == fix.icao; });
         if (it == tracks_.end()) {
             Track track;
             track.fix = fix;
@@ -52,43 +71,21 @@ void Traffic::merge(const TrafficSnapshot& snapshot) {
             continue;
         }
 
+        // Keep drawing the aircraft where it is now and blend towards the new fix from there
         Track& track = *it;
-        // Where the aircraft is drawn right now, and where the new fix says it is
-        double shownLat;
-        double shownLon;
-        position(track, now, shownLat, shownLon);
-        Track updated = track;
-        updated.fix = fix;
-        updated.fixAtMs = fixAt;
-        double newLat;
-        double newLon;
-        predict(updated, now, newLat, newLon);
-
-        // Trail: remember the last true position if the aircraft has moved
-        float dx;
-        float dy;
-        const int last = track.trailCount - 1;
-        geo::toLocalKm(track.fix.lat, track.fix.lon, last >= 0 ? track.trailLat[last] : 0,
-                       last >= 0 ? track.trailLon[last] : 0, dx, dy);
-        if (last < 0 || dx * dx + dy * dy > kTrailMinStepKm * kTrailMinStepKm) {
-            if (updated.trailCount == kTrailLength) {
-                std::copy(updated.trailLat + 1, updated.trailLat + kTrailLength, updated.trailLat);
-                std::copy(updated.trailLon + 1, updated.trailLon + kTrailLength, updated.trailLon);
-                --updated.trailCount;
-            }
-            updated.trailLat[updated.trailCount] = track.fix.lat;
-            updated.trailLon[updated.trailCount] = track.fix.lon;
-            ++updated.trailCount;
-        }
-
-        updated.corrLat = shownLat - newLat;
-        updated.corrLon = shownLon - newLon;
-        updated.corrAtMs = now;
-        updated.lastSeenMs = now;
-        track = updated;
+        const geo::LatLon shown = position(track, now);
+        const geo::LatLon previousFix = track.fix.position;
+        track.fix = fix;
+        track.fixAtMs = fixAt;
+        track.lastSeenMs = now;
+        const geo::LatLon predicted = predict(track, now);
+        track.correction = {shown.lat - predicted.lat, shown.lon - predicted.lon};
+        track.correctionAtMs = now;
+        extendTrail(track, previousFix);
     }
 
-    tracks_.erase(std::remove_if(tracks_.begin(), tracks_.end(),
-                                 [&](const Track& t) { return now - t.lastSeenMs > kDropAfterMs; }),
-                  tracks_.end());
+    tracks_.erase(
+        std::remove_if(tracks_.begin(), tracks_.end(),
+                       [now](const Track& track) { return now - track.lastSeenMs > kDropAfterMs; }),
+        tracks_.end());
 }

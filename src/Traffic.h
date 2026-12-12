@@ -12,15 +12,12 @@ class Traffic {
 
     struct Track {
         AircraftFix fix;
-        uint32_t fixAtMs = 0;    // millis() at which fix.lat/lon was the true position
+        uint32_t fixAtMs = 0;    // millis() at which fix.position was the true position
         uint32_t lastSeenMs = 0; // millis() of the last snapshot containing this aircraft
-        // Difference between the old prediction and the new fix, faded out after an update
-        double corrLat = 0;
-        double corrLon = 0;
-        uint32_t corrAtMs = 0;
-        // Past positions, oldest first
-        double trailLat[kTrailLength] = {};
-        double trailLon[kTrailLength] = {};
+        // Old prediction minus the new fix, faded out over kCorrectionMs after an update
+        geo::LatLon correction;
+        uint32_t correctionAtMs = 0;
+        geo::LatLon trail[kTrailLength] = {}; // past positions, oldest first
         int trailCount = 0;
     };
 
@@ -28,12 +25,14 @@ class Traffic {
     void clear() { tracks_.clear(); }
 
     // Position to show at time `nowMs`.
-    void position(const Track& track, uint32_t nowMs, double& lat, double& lon) const;
+    geo::LatLon position(const Track& track, uint32_t nowMs) const;
 
     const std::vector<Track>& tracks() const { return tracks_; }
+    const Track* find(uint32_t icao) const;
 
   private:
-    void predict(const Track& track, uint32_t nowMs, double& lat, double& lon) const;
+    static geo::LatLon predict(const Track& track, uint32_t nowMs);
+    static void extendTrail(Track& track, geo::LatLon previousFix);
 
     std::vector<Track> tracks_;
 };

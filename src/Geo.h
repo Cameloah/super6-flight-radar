@@ -2,13 +2,39 @@
 
 #include <math.h>
 
-// Small-area geometry. Distances in km, angles in degrees, x east, y north.
+// Small-area geometry and unit conversions. Distances in km, angles in degrees, x east, y north.
+//
+// The ESP32-S3 has a hardware FPU for float only; double maths runs in software and is many
+// times slower. Positions are kept in double (a float has only ~2 m resolution at 8° E), but
+// anything computed per frame works in float on offsets relative to a nearby point.
 namespace geo {
 
 constexpr double kEarthRadiusKm = 6371.0088;
 constexpr double kDegToRad = M_PI / 180.0;
-constexpr float kKnotsToKmPerS = 1.852F / 3600.0F;
+constexpr float kDegToRadF = static_cast<float>(kDegToRad);
+constexpr double kKmPerDegLat = kEarthRadiusKm * kDegToRad;
 
+// Units
+constexpr float kFeetToMetres = 0.3048F;
+constexpr float kKnotsToKmh = 1.852F;
+constexpr float kKnotsToKmPerS = kKnotsToKmh / 3600.0F;
+
+struct LatLon {
+    double lat = 0;
+    double lon = 0;
+};
+
+// Offset on the local tangent plane, km (x east, y north); also used for screen offsets.
+struct Vec2 {
+    float x = 0;
+    float y = 0;
+
+    float lengthSquared() const { return x * x + y * y; }
+    float length() const { return sqrtf(lengthSquared()); }
+    Vec2 operator-(Vec2 other) const { return {x - other.x, y - other.y}; }
+};
+
+// Longitude difference folded into -180..180, so it works across the date line.
 inline double wrapLon(double deltaLon) {
     while (deltaLon > 180.0) {
         deltaLon -= 360.0;
@@ -19,20 +45,35 @@ inline double wrapLon(double deltaLon) {
     return deltaLon;
 }
 
-// Position relative to a home point on a flat tangent plane (fine for a few hundred km).
-inline void toLocalKm(double homeLat, double homeLon, double lat, double lon, float& x, float& y) {
-    x = static_cast<float>(wrapLon(lon - homeLon) * kDegToRad * kEarthRadiusKm *
-                           cos(homeLat * kDegToRad));
-    y = static_cast<float>((lat - homeLat) * kDegToRad * kEarthRadiusKm);
+// Positions relative to a centre on a flat tangent plane (fine for a few hundred km). The cosine
+// of the centre latitude is computed once, so projecting many points is cheap.
+class LocalProjection {
+  public:
+    explicit LocalProjection(LatLon centre)
+        : centre_(centre), kmPerDegLon_(kKmPerDegLat * cos(centre.lat * kDegToRad)) {}
+
+    Vec2 toKm(LatLon point) const {
+        return {static_cast<float>(wrapLon(point.lon - centre_.lon) * kmPerDegLon_),
+                static_cast<float>((point.lat - centre_.lat) * kKmPerDegLat)};
+    }
+
+  private:
+    LatLon centre_;
+    double kmPerDegLon_;
+};
+
+// Offset of `point` from `centre`, for a single point (see LocalProjection for many).
+inline Vec2 toLocalKm(LatLon centre, LatLon point) {
+    return LocalProjection(centre).toKm(point);
 }
 
-// Moves a position by a distance along a track (dead reckoning).
-inline void move(double& lat, double& lon, float trackDeg, float distKm) {
-    const double track = trackDeg * kDegToRad;
-    const double dLat = distKm * cos(track) / kEarthRadiusKm;
-    const double dLon = distKm * sin(track) / (kEarthRadiusKm * cos(lat * kDegToRad));
-    lat += dLat / kDegToRad;
-    lon += dLon / kDegToRad;
+// Position after moving `distKm` along a track (dead reckoning).
+inline LatLon move(LatLon from, float trackDeg, float distKm) {
+    const float track = trackDeg * kDegToRadF;
+    const double dLat = static_cast<double>(distKm * cosf(track)) / kKmPerDegLat;
+    const double dLon =
+        static_cast<double>(distKm * sinf(track)) / (kKmPerDegLat * cos(from.lat * kDegToRad));
+    return {from.lat + dLat, from.lon + dLon};
 }
 
 } // namespace geo

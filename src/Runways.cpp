@@ -1,7 +1,11 @@
 #include "Runways.h"
 
-#include "Geo.h"
+#include <algorithm>
+
+#include "Palette.h"
 #include "RunwayData.h"
+
+using geo::Vec2;
 
 namespace {
 
@@ -12,84 +16,80 @@ constexpr float kLargeOnlyAboveKm = 60; // at larger ranges only large airports 
 constexpr float kLabelsUpToKm = 40;     // airport codes only when zoomed in this far
 constexpr float kMinHalfWidthPx = 1.0F; // runways stay visible when zoomed out
 
-constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
-    return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+geo::LatLon fromMicroDegrees(int32_t lat, int32_t lon) {
+    return {lat * 1e-6, lon * 1e-6};
 }
-constexpr uint16_t kRunwayColor = rgb(95, 105, 100);
-constexpr uint16_t kLabelColor = rgb(120, 135, 128);
 
 } // namespace
 
-void Runways::setCentre(double lat, double lon) {
-    if (!isnan(anchorLat_)) {
-        geo::toLocalKm(anchorLat_, anchorLon_, lat, lon, offsetX_, offsetY_);
-        if (offsetX_ * offsetX_ + offsetY_ * offsetY_ < kRebuildKm * kRebuildKm) {
+void Runways::setCentre(geo::LatLon centre) {
+    if (hasAnchor_) {
+        offset_ = geo::toLocalKm(anchor_, centre);
+        if (offset_.length() < kRebuildKm) {
             return;
         }
     }
-    rebuild(lat, lon);
+    rebuild(centre);
 }
 
-void Runways::rebuild(double lat, double lon) {
-    anchorLat_ = lat;
-    anchorLon_ = lon;
-    offsetX_ = 0;
-    offsetY_ = 0;
-    near_.clear();
+void Runways::rebuild(geo::LatLon anchor) {
+    anchor_ = anchor;
+    hasAnchor_ = true;
+    offset_ = {};
+    runways_.clear();
     labels_.clear();
 
-    for (const RunwayRecord& r : kRunwayRecords) {
-        Near n;
-        geo::toLocalKm(lat, lon, r.lat1 * 1e-6, r.lon1 * 1e-6, n.x1, n.y1);
-        geo::toLocalKm(lat, lon, r.lat2 * 1e-6, r.lon2 * 1e-6, n.x2, n.y2);
-        const float mx = (n.x1 + n.x2) / 2;
-        const float my = (n.y1 + n.y2) / 2;
-        if (mx * mx + my * my > kMaxDistanceKm * kMaxDistanceKm) {
+    const geo::LocalProjection projection(anchor);
+    for (const RunwayRecord& record : kRunwayRecords) {
+        Runway runway;
+        runway.end1 = projection.toKm(fromMicroDegrees(record.lat1, record.lon1));
+        runway.end2 = projection.toKm(fromMicroDegrees(record.lat2, record.lon2));
+        const Vec2 middle{(runway.end1.x + runway.end2.x) / 2, (runway.end1.y + runway.end2.y) / 2};
+        if (middle.length() > kMaxDistanceKm) {
             continue;
         }
-        if (near_.size() >= kMaxRunways) {
+        if (runways_.size() >= kMaxRunways) {
             break;
         }
-        n.halfWidthKm = r.widthM / 2000.0F;
-        n.airport = r.airport;
-        near_.push_back(n);
+        runway.halfWidthKm = static_cast<float>(record.widthM) / 2000.0F;
+        runway.airport = record.airport;
+        runways_.push_back(runway);
     }
 
     // One label per airport, at the mean of its runway midpoints (records are grouped by airport)
-    for (size_t i = 0; i < near_.size();) {
-        const uint16_t airport = near_[i].airport;
-        float sx = 0;
-        float sy = 0;
+    for (size_t i = 0; i < runways_.size();) {
+        const uint16_t airport = runways_[i].airport;
+        Vec2 sum;
         int count = 0;
-        for (; i < near_.size() && near_[i].airport == airport; ++i, ++count) {
-            sx += (near_[i].x1 + near_[i].x2) / 2;
-            sy += (near_[i].y1 + near_[i].y2) / 2;
+        for (; i < runways_.size() && runways_[i].airport == airport; ++i, ++count) {
+            sum.x += (runways_[i].end1.x + runways_[i].end2.x) / 2;
+            sum.y += (runways_[i].end1.y + runways_[i].end2.y) / 2;
         }
-        labels_.push_back({sx / count, sy / count, airport});
+        labels_.push_back(
+            {{sum.x / static_cast<float>(count), sum.y / static_cast<float>(count)}, airport});
     }
 }
 
-void Runways::draw(LGFX_Sprite& gfx, int cx, int cy, float pxPerKm, float rangeKm) const {
+void Runways::draw(LGFX_Sprite& gfx, Vec2 origin, float pxPerKm, float rangeKm) const {
     const bool largeOnly = rangeKm > kLargeOnlyAboveKm;
     const float limitKm = rangeKm * 1.05F; // a little past the outer ring, then the bezel cuts it
+    const auto toScreen = [&](Vec2 km) {
+        return Vec2{origin.x + km.x * pxPerKm, origin.y - km.y * pxPerKm};
+    };
 
-    for (const Near& anchored : near_) {
-        if (largeOnly && !kRunwayAirports[anchored.airport].large) {
+    for (const Runway& runway : runways_) {
+        if (largeOnly && kRunwayAirports[runway.airport].large == 0) {
             continue;
         }
-        Near n = anchored; // relative to the centre
-        n.x1 -= offsetX_;
-        n.x2 -= offsetX_;
-        n.y1 -= offsetY_;
-        n.y2 -= offsetY_;
-        // Skip runways with both ends outside the shown circle
-        if (n.x1 * n.x1 + n.y1 * n.y1 > limitKm * limitKm &&
-            n.x2 * n.x2 + n.y2 * n.y2 > limitKm * limitKm) {
-            continue;
+        const Vec2 end1 = runway.end1 - offset_; // relative to the centre
+        const Vec2 end2 = runway.end2 - offset_;
+        if (end1.length() > limitKm && end2.length() > limitKm) {
+            continue; // both ends outside the shown circle
         }
-        const float r = std::max(n.halfWidthKm * pxPerKm, kMinHalfWidthPx);
-        gfx.drawWideLine(cx + n.x1 * pxPerKm, cy - n.y1 * pxPerKm, cx + n.x2 * pxPerKm,
-                         cy - n.y2 * pxPerKm, r, kRunwayColor);
+        const Vec2 a = toScreen(end1);
+        const Vec2 b = toScreen(end2);
+        const float halfWidthPx = std::max(runway.halfWidthKm * pxPerKm, kMinHalfWidthPx);
+        gfx.drawWideLine(a.x, a.y, b.x, b.y, halfWidthPx, palette::kRunway);
     }
 
     if (rangeKm > kLabelsUpToKm) {
@@ -97,15 +97,14 @@ void Runways::draw(LGFX_Sprite& gfx, int cx, int cy, float pxPerKm, float rangeK
     }
     gfx.setFont(&fonts::Font0);
     gfx.setTextDatum(top_center);
-    gfx.setTextColor(kLabelColor);
-    for (Label l : labels_) {
-        l.x -= offsetX_;
-        l.y -= offsetY_;
-        if (l.x * l.x + l.y * l.y > rangeKm * rangeKm * 0.8F) {
+    gfx.setTextColor(palette::kRunwayLabel);
+    for (const Label& label : labels_) {
+        const Vec2 at = label.at - offset_;
+        if (at.lengthSquared() > rangeKm * rangeKm * 0.8F) {
             continue; // near the rim the text would be cut by the bezel
         }
         // Below the airport, clear of the runways at small ranges
-        gfx.drawString(kRunwayAirports[l.airport].ident, cx + l.x * pxPerKm,
-                       cy - l.y * pxPerKm + 6);
+        const Vec2 screen = toScreen(at);
+        gfx.drawString(kRunwayAirports[label.airport].ident, screen.x, screen.y + 6);
     }
 }
