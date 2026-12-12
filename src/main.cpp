@@ -177,6 +177,13 @@ void setup() {
     lcd.setBrightness(150);
     drawBootScreen("Connecting to WiFi...", "", lcd.color565(220, 220, 220));
 
+    // The Super Mini's tiny chip antenna and LDO can't handle full TX power: WiFi neither
+    // connects nor shows its access point. Lower it every time the radio starts.
+    WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { WiFi.setTxPower(WIFI_POWER_8_5dBm); },
+                 ARDUINO_EVENT_WIFI_STA_START);
+    WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { WiFi.setTxPower(WIFI_POWER_8_5dBm); },
+                 ARDUINO_EVENT_WIFI_AP_START);
+
     config.deviceName = "Super6";
     config.firmwareVersion = kVersion;
     config.githubRepo = "Cameloah/super6-flight-radar";
