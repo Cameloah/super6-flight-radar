@@ -186,6 +186,9 @@ void Radar::draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traff
     for (int top = 0; top < lcd.height(); top += bandHeight) {
         cy_ = kCenter - top;
         drawScope(band, view, nowMs);
+        if (view.runways != nullptr) {
+            view.runways->draw(band, kCenter, cy_, kRadius / view.rangeKm, view.rangeKm);
+        }
         for (const Traffic::Track& track : traffic.tracks()) {
             drawTrack(band, traffic, track, view, nowMs);
         }

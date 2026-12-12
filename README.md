@@ -58,7 +58,9 @@ web console, OTA and GitHub-release updates) and [LovyanGFX](https://github.com/
 - Aircraft: heading symbol, speed vector, label (callsign / altitude) pointing towards the centre,
   colour by altitude, short fading trail.
 - Aircraft beyond the outer ring: dot on the bezel at the correct bearing.
-- Optional runway overlay for nearby airports.
+- Runways of large and medium airports (switch on the home page), airport codes when zoomed in.
+  Data from [OurAirports](https://ourairports.com/data/) (public domain), built into the firmware
+  as `src/RunwayData.h`; regenerate with `python3 tools/gen_runways.py`.
 
 **Button**
 - Tap: next range. Double tap: cycle the detail view through the nearest aircraft.

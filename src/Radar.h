@@ -3,6 +3,7 @@
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 
+#include "Runways.h"
 #include "Traffic.h"
 
 // Draws the radar scope and the traffic on the 240x240 display. The frame is drawn into a sprite
@@ -17,6 +18,7 @@ class Radar {
         bool sweep = true;
         bool showType = true; // aircraft type below the callsign
         bool showVector = true; // heading line ahead of the aircraft, length by speed
+        const Runways* runways = nullptr; // drawn under the traffic if set
         const char* rangeLabel = "";
         String status;       // shown when there is no traffic to show
     };

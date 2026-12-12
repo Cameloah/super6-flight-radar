@@ -13,6 +13,7 @@
 #include "Display.h"
 #include "Pins.h"
 #include "Radar.h"
+#include "Runways.h"
 #include "Traffic.h"
 
 namespace {
@@ -30,6 +31,7 @@ uint32_t bootScreenUntil = 0; // the start screen stays until then, then the rad
 constexpr pu::Semver kVersion{0, 4, 0};
 Traffic traffic;
 Radar radar;
+Runways runways;
 
 constexpr int kSize = 240;
 // Data is requested for a larger radius than shown, for the dots at the rim
@@ -122,6 +124,7 @@ void buildHomePage() {
     home.toggle(radarSettings, "sweep", "Radar sweep");
     home.toggle(radarSettings, "showType", "Aircraft type in labels");
     home.toggle(radarSettings, "showVector", "Heading line");
+    home.toggle(radarSettings, "runways", "Runways");
     home.section("Traffic");
     home.value("Aircraft shown", []() { return static_cast<double>(traffic.tracks().size()); })
         .decimals(0);
@@ -231,6 +234,7 @@ void setup() {
     radarSettings.define("sweep", true);
     radarSettings.define("showType", true);
     radarSettings.define("showVector", true);
+    radarSettings.define("runways", true);
     radarSettings.loadAll();
 
     buildHomePage();
@@ -263,6 +267,10 @@ void loop() {
         view.sweep = radarSettings.getBool("sweep");
         view.showType = radarSettings.getBool("showType");
         view.showVector = radarSettings.getBool("showVector");
+        if (radarSettings.getBool("runways")) {
+            runways.setHome(view.homeLat, view.homeLon);
+            view.runways = &runways;
+        }
         view.status = WiFi.isConnected() ? adsb.status() : String("WiFi setup");
         const uint32_t started = micros();
         radar.draw(lcd, band, traffic, view, millis());
