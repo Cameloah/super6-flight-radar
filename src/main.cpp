@@ -33,7 +33,7 @@ AdsbClient adsb;
 float framesPerSecond = 0; // measured over the last second
 uint32_t bootScreenUntil = 0; // the start screen stays until then, then the radar takes over
 
-constexpr pu::Semver kVersion{0, 5, 0};
+constexpr pu::Semver kVersion{1, 0, 0};
 Traffic traffic;
 Radar radar;
 Runways runways;
