@@ -115,6 +115,7 @@ void applySettings() {
     }
 }
 
+// Runs on the main loop (web callbacks do), so the display stands still during the request.
 void locateMe() {
     const IpLocation location = locateByIp();
     if (!location.found) {
@@ -144,16 +145,16 @@ void buildHomePage() {
 }
 
 // Route line for the info panel, e.g. "FRA > JFK  New York"; empty if unknown.
-String routeText(const Traffic::Track* selected) {
+void routeText(const Traffic::Track* selected, char* out, size_t size) {
     AdsbClient::Route route;
     if (selected == nullptr || !adsb.route(selected->fix.callsign, route)) {
-        return String();
+        out[0] = '\0';
+        return;
     }
-    char text[40];
-    snprintf(text, sizeof(text), "%s > %s  %s", route.from, route.to, route.toCity);
-    return text;
+    snprintf(out, size, "%s > %s  %s", route.from, route.to, route.toCity);
 }
 
+// Runs 30 times a second: no heap allocations in here, so memory does not fragment over time.
 void drawFrame(uint32_t nowMs) {
     Radar::View frame;
     frame.centre = view.shownCentre(traffic, settings.home(), nowMs);
@@ -162,7 +163,9 @@ void drawFrame(uint32_t nowMs) {
     frame.markHome = view.mode() == ViewController::Mode::Follow;
     frame.focus = view.isFocused();
     frame.selectedIcao = view.selectedIcao();
-    frame.route = frame.focus ? routeText(traffic.find(view.selectedIcao())) : String();
+    char route[40];
+    routeText(frame.focus ? traffic.find(view.selectedIcao()) : nullptr, route, sizeof(route));
+    frame.route = route;
     frame.rangeKm = view.shownRangeKm(settings.rangeKm(), nowMs);
     frame.sweep = settings.sweep();
     frame.showType = settings.showType();
@@ -172,7 +175,11 @@ void drawFrame(uint32_t nowMs) {
         runways.setCentre(frame.centre);
         frame.runways = &runways;
     }
-    frame.status = WiFi.isConnected() ? adsb.status() : String("WiFi setup");
+    char status[AdsbClient::kStatusSize] = "WiFi setup";
+    if (WiFi.isConnected()) {
+        adsb.status(status, sizeof(status));
+    }
+    frame.status = status;
     radar.draw(lcd, band, traffic, frame, nowMs);
     frameCounter.count(nowMs);
 }
@@ -226,7 +233,7 @@ void setup() {
 
     settings.begin(ProjectUtils.log());
     buildHomePage();
-    adsb.begin();
+    adsb.begin(ProjectUtils.log());
     updateQuery(settings.home());
     applySettings();
     ProjectUtils.log().info("Frame buffer %s", band.getBuffer() != nullptr ? "ok" : "FAILED");

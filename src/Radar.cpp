@@ -110,7 +110,7 @@ void Radar::draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traff
             drawBlip(band, origin, *selected_, view, nowMs);
             drawPanelText(band, origin, *selected_->fix, view);
         }
-        if (traffic.tracks().empty() && view.status.length() > 0) {
+        if (traffic.tracks().empty() && view.status[0] != '\0') {
             band.setFont(&fonts::Font0);
             band.setTextDatum(middle_center);
             band.setTextColor(palette::kScopeText);
@@ -376,7 +376,7 @@ void Radar::drawPanelText(LGFX_Sprite& gfx, Vec2 origin, const AircraftFix& fix,
     gfx.setTextColor(palette::kPanelText);
     gfx.drawString(speed, left + altitudeWidth + kArrowGap, rowY);
 
-    if (view.route.length() > 0) {
+    if (view.route[0] != '\0') {
         gfx.setTextDatum(middle_center);
         gfx.setTextColor(palette::kScopeText);
         gfx.drawString(view.route, centreX, top + 47);

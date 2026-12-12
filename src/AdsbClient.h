@@ -6,6 +6,10 @@
 
 #include "Aircraft.h"
 
+namespace pu {
+class RamLog;
+}
+
 // Polls adsb.fi open data in a background task, so the slow HTTPS request never stalls the
 // display. The main loop sets the query and picks up finished snapshots. Also looks up flight
 // routes (adsbdb.com) for the selected aircraft, between the polls.
@@ -18,7 +22,10 @@ class AdsbClient {
         char toCity[24] = {};
     };
 
-    void begin();
+    static constexpr size_t kStatusSize = 48;
+
+    // Starts the background task. Errors and recoveries go to `log` (the device's web log).
+    void begin(pu::RamLog& log);
 
     // Area to query. A position of (0, 0) means "not set": no requests are made.
     void setQuery(geo::LatLon centre, float radiusKm);
@@ -26,35 +33,44 @@ class AdsbClient {
     // Moves the newest snapshot into `out`. Returns false if there is none since the last call.
     bool takeSnapshot(TrafficSnapshot& out);
 
+    // What the data source is doing, e.g. "23 aircraft, 840 ms" or "error: HTTP 503".
+    void status(char* out, size_t size) const;
     String status() const;
 
     // Route of a flight by callsign. An unknown callsign is looked up in the background; until
-    // that is done, and when no route is known, false is returned.
+    // that is done, and when no route is known, false is returned. A lookup that failed (network
+    // error) is tried again after a while.
     bool route(const char* callsign, Route& out);
 
   private:
-    enum class RouteState : uint8_t { Empty, Pending, Found, None };
+    enum class RouteState : uint8_t { Empty, Pending, Found, None, Failed };
     struct RouteEntry {
         char callsign[9] = {};
         RouteState state = RouteState::Empty;
+        uint32_t failedAtMs = 0; // when state is Failed
         Route route;
     };
     static constexpr int kRouteCacheSize = 8;
 
     static void taskMain(void* self);
     void run();
-    bool fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out, String& error);
-    void setStatus(const String& text);
+    bool fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out, char* error,
+               size_t errorSize);
+    void setStatus(const char* text);
+    void reportError(const char* error);
     void wait(uint32_t ms); // sleeps, but answers route lookups meanwhile
     void lookUpPendingRoute();
-    static bool fetchRoute(const char* callsign, Route& out);
+    static RouteState fetchRoute(const char* callsign, Route& out);
+
+    pu::RamLog* log_ = nullptr;
+    char lastError_[kStatusSize] = {}; // used by the task only: logs each new error once
 
     mutable std::mutex mutex_; // guards everything below
     geo::LatLon centre_;
     float radiusKm_ = 0;
     TrafficSnapshot pending_;
     bool hasPending_ = false;
-    String status_ = "starting";
+    char status_[kStatusSize] = "starting";
     RouteEntry routes_[kRouteCacheSize];
     int nextRouteSlot_ = 0;
 };

@@ -11,14 +11,47 @@ namespace {
 
 constexpr float kRebuildKm = 40;        // centre this far from the anchor: rebuild the list
 constexpr float kMaxDistanceKm = 220;   // largest range (150 km) + kRebuildKm + margin
-constexpr size_t kMaxRunways = 256;     // RAM cap; more than enough even around big hubs
+constexpr size_t kMaxRunways = 256;     // RAM cap; the nearest ones are kept
 constexpr float kLargeOnlyAboveKm = 60; // at larger ranges only large airports are drawn
 constexpr float kLabelsUpToKm = 40;     // airport codes only when zoomed in this far
 constexpr float kMinHalfWidthPx = 1.0F; // runways stay visible when zoomed out
 
-geo::LatLon fromMicroDegrees(int32_t lat, int32_t lon) {
-    return {lat * 1e-6, lon * 1e-6};
-}
+// Projects the table's micro-degree coordinates around an anchor. The differences are exact
+// integers, so the rest can be done in float (the FPU's precision) without losing accuracy, and
+// runways far away are ruled out with a cheap integer comparison first.
+class MicroDegreeProjection {
+  public:
+    explicit MicroDegreeProjection(geo::LatLon anchor)
+        : lat_(static_cast<int32_t>(lround(anchor.lat * 1e6))),
+          lon_(static_cast<int32_t>(lround(anchor.lon * 1e6))),
+          kmPerMicroDegLat_(static_cast<float>(geo::kKmPerDegLat * 1e-6)),
+          kmPerMicroDegLon_(
+              static_cast<float>(geo::kKmPerDegLat * 1e-6 * cos(anchor.lat * geo::kDegToRad))),
+          maxDeltaLat_(static_cast<int32_t>(kMaxDistanceKm / kmPerMicroDegLat_) + 1) {}
+
+    // False if the record is too far north or south to be within kMaxDistanceKm.
+    bool mayBeNear(const RunwayRecord& record) const {
+        return abs(record.lat1 - lat_) <= maxDeltaLat_;
+    }
+
+    Vec2 toKm(int32_t lat, int32_t lon) const {
+        int32_t deltaLon = lon - lon_;
+        if (deltaLon > 180000000) { // across the date line
+            deltaLon -= 360000000;
+        } else if (deltaLon < -180000000) {
+            deltaLon += 360000000;
+        }
+        return {static_cast<float>(deltaLon) * kmPerMicroDegLon_,
+                static_cast<float>(lat - lat_) * kmPerMicroDegLat_};
+    }
+
+  private:
+    int32_t lat_;
+    int32_t lon_;
+    float kmPerMicroDegLat_;
+    float kmPerMicroDegLon_;
+    int32_t maxDeltaLat_;
+};
 
 } // namespace
 
@@ -39,21 +72,52 @@ void Runways::rebuild(geo::LatLon anchor) {
     runways_.clear();
     labels_.clear();
 
-    const geo::LocalProjection projection(anchor);
-    for (const RunwayRecord& record : kRunwayRecords) {
+    const MicroDegreeProjection projection(anchor);
+    const auto project = [&projection](const RunwayRecord& record) {
         Runway runway;
-        runway.end1 = projection.toKm(fromMicroDegrees(record.lat1, record.lon1));
-        runway.end2 = projection.toKm(fromMicroDegrees(record.lat2, record.lon2));
-        const Vec2 middle{(runway.end1.x + runway.end2.x) / 2, (runway.end1.y + runway.end2.y) / 2};
-        if (middle.length() > kMaxDistanceKm) {
-            continue;
-        }
-        if (runways_.size() >= kMaxRunways) {
-            break;
-        }
+        runway.end1 = projection.toKm(record.lat1, record.lon1);
+        runway.end2 = projection.toKm(record.lat2, record.lon2);
         runway.halfWidthKm = static_cast<float>(record.widthM) / 2000.0F;
         runway.airport = record.airport;
-        runways_.push_back(runway);
+        return runway;
+    };
+    const auto distanceKm = [](const Runway& runway) {
+        return Vec2{(runway.end1.x + runway.end2.x) / 2, (runway.end1.y + runway.end2.y) / 2}
+            .length();
+    };
+
+    // Around busy regions more runways are within reach than fit: keep the nearest. The first
+    // pass finds the distance of the kMaxRunways-th nearest (a max-heap of the nearest so far),
+    // the second keeps everything up to it, in table order so airports stay grouped.
+    std::vector<float> nearest;
+    nearest.reserve(kMaxRunways);
+    for (const RunwayRecord& record : kRunwayRecords) {
+        if (!projection.mayBeNear(record)) {
+            continue;
+        }
+        const float distance = distanceKm(project(record));
+        if (distance > kMaxDistanceKm) {
+            continue;
+        }
+        if (nearest.size() < kMaxRunways) {
+            nearest.push_back(distance);
+            std::push_heap(nearest.begin(), nearest.end());
+        } else if (distance < nearest.front()) {
+            std::pop_heap(nearest.begin(), nearest.end());
+            nearest.back() = distance;
+            std::push_heap(nearest.begin(), nearest.end());
+        }
+    }
+    const float limitKm = nearest.size() < kMaxRunways ? kMaxDistanceKm : nearest.front();
+    runways_.reserve(nearest.size());
+    for (const RunwayRecord& record : kRunwayRecords) {
+        if (!projection.mayBeNear(record)) {
+            continue;
+        }
+        const Runway runway = project(record);
+        if (distanceKm(runway) <= limitKm && runways_.size() < kMaxRunways) {
+            runways_.push_back(runway);
+        }
     }
 
     // One label per airport, at the mean of its runway midpoints (records are grouped by airport)

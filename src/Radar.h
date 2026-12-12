@@ -25,11 +25,11 @@ class Radar {
         bool showVector = true;           // heading line ahead of the aircraft, length by speed
         bool metric = false;              // altitude in m and speed in km/h instead of ft and kt
         const Runways* runways = nullptr; // drawn under the traffic if set
-        String status;                    // shown when there is no traffic to show
+        const char* status = "";          // shown when there is no traffic to show
         // Focus: the selected aircraft is highlighted with an info panel, the others dimmed
         bool focus = false;
         uint32_t selectedIcao = 0;
-        String route; // of the selected aircraft, e.g. "FRA > JFK  New York"; may be empty
+        const char* route = ""; // of the selected aircraft, e.g. "FRA > JFK  New York"
     };
 
     void draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traffic, const View& view,

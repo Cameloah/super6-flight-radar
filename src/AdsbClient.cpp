@@ -5,6 +5,8 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 
+#include <ProjectUtils.h>
+
 #include <algorithm>
 
 using Lock = std::lock_guard<std::mutex>;
@@ -13,7 +15,8 @@ namespace {
 
 constexpr uint32_t kPollIntervalMs = 5000; // adsb.fi allows 1 request per second
 constexpr uint32_t kErrorBackoffMs = 15000;
-constexpr uint32_t kIdleCheckMs = 1000; // while there is no WiFi or no location
+constexpr uint32_t kIdleCheckMs = 1000;   // while there is no WiFi or no location
+constexpr uint32_t kRouteRetryMs = 60000; // after a failed route lookup
 constexpr uint16_t kHttpTimeoutMs = 8000;
 constexpr size_t kMaxAircraft = 80;
 constexpr float kMaxRadiusNm = 250.0F; // adsb.fi limit
@@ -147,7 +150,8 @@ class NearestAircraft {
 
 } // namespace
 
-void AdsbClient::begin() {
+void AdsbClient::begin(pu::RamLog& log) {
+    log_ = &log;
     // Core 0, next to the WiFi stack; the main loop and rendering stay on core 1.
     xTaskCreatePinnedToCore(taskMain, "adsb", 8192, this, 1, nullptr, 0);
 }
@@ -169,14 +173,32 @@ bool AdsbClient::takeSnapshot(TrafficSnapshot& out) {
     return true;
 }
 
-String AdsbClient::status() const {
+void AdsbClient::status(char* out, size_t size) const {
     const Lock lock(mutex_);
-    return status_;
+    strlcpy(out, status_, size);
 }
 
-void AdsbClient::setStatus(const String& text) {
+String AdsbClient::status() const {
+    char text[kStatusSize];
+    status(text, sizeof(text));
+    return text;
+}
+
+void AdsbClient::setStatus(const char* text) {
     const Lock lock(mutex_);
-    status_ = text;
+    strlcpy(status_, text, sizeof(status_));
+}
+
+// Shows the error, and logs it unless it is the same as the last one (the request is repeated
+// every few seconds, the log would fill up with it).
+void AdsbClient::reportError(const char* error) {
+    char text[kStatusSize];
+    snprintf(text, sizeof(text), "error: %s", error);
+    setStatus(text);
+    if (strcmp(error, lastError_) != 0) {
+        strlcpy(lastError_, error, sizeof(lastError_));
+        log_->warn("adsb.fi: %s", error);
+    }
 }
 
 bool AdsbClient::route(const char* callsign, Route& out) {
@@ -184,8 +206,11 @@ bool AdsbClient::route(const char* callsign, Route& out) {
         return false;
     }
     const Lock lock(mutex_);
-    for (const RouteEntry& entry : routes_) {
+    for (RouteEntry& entry : routes_) {
         if (entry.state != RouteState::Empty && strcmp(entry.callsign, callsign) == 0) {
+            if (entry.state == RouteState::Failed && millis() - entry.failedAtMs >= kRouteRetryMs) {
+                entry.state = RouteState::Pending;
+            }
             out = entry.route;
             return entry.state == RouteState::Found;
         }
@@ -224,25 +249,27 @@ void AdsbClient::lookUpPendingRoute() {
         return;
     }
     Route route;
-    const bool found = fetchRoute(callsign, route); // without the lock: takes a while
+    const RouteState result = fetchRoute(callsign, route); // without the lock: takes a while
     const Lock lock(mutex_);
     for (RouteEntry& entry : routes_) {
         if (entry.state == RouteState::Pending && strcmp(entry.callsign, callsign) == 0) {
             entry.route = route;
-            entry.state = found ? RouteState::Found : RouteState::None;
+            entry.state = result;
+            entry.failedAtMs = millis();
         }
     }
 }
 
 // adsbdb.com answers {"response":{"flightroute":{"origin":{...},"destination":{...}}}}, or 404
-// with {"response":"unknown callsign"}.
-bool AdsbClient::fetchRoute(const char* callsign, Route& out) {
+// with {"response":"unknown callsign"}. Returns Found, None (no route known) or Failed (network
+// or server error: worth trying again later).
+AdsbClient::RouteState AdsbClient::fetchRoute(const char* callsign, Route& out) {
     WiFiClientSecure client;
     HTTPClient http;
-    if (get(http, client, String("https://api.adsbdb.com/v0/callsign/") + callsign) !=
-        HTTP_CODE_OK) {
+    const int code = get(http, client, String("https://api.adsbdb.com/v0/callsign/") + callsign);
+    if (code != HTTP_CODE_OK) {
         http.end();
-        return false;
+        return code == HTTP_CODE_NOT_FOUND ? RouteState::None : RouteState::Failed;
     }
     JsonDocument filter;
     const JsonObject routeFilter = filter["response"]["flightroute"].to<JsonObject>();
@@ -257,14 +284,17 @@ bool AdsbClient::fetchRoute(const char* callsign, Route& out) {
     http.end();
     const JsonObject origin = doc["response"]["flightroute"]["origin"];
     const JsonObject destination = doc["response"]["flightroute"]["destination"];
-    if (error || origin.isNull() || destination.isNull()) {
-        return false;
+    if (error) {
+        return RouteState::Failed; // cut off mid-way
+    }
+    if (origin.isNull() || destination.isNull()) {
+        return RouteState::None;
     }
     // IATA codes (FRA) are the familiar ones; some airports only have an ICAO code
     strlcpy(out.from, origin["iata_code"] | origin["icao_code"] | "", sizeof(out.from));
     strlcpy(out.to, destination["iata_code"] | destination["icao_code"] | "", sizeof(out.to));
     strlcpy(out.toCity, destination["municipality"] | "", sizeof(out.toCity));
-    return out.from[0] != '\0' || out.to[0] != '\0';
+    return out.from[0] != '\0' || out.to[0] != '\0' ? RouteState::Found : RouteState::None;
 }
 
 void AdsbClient::taskMain(void* self) {
@@ -293,16 +323,22 @@ void AdsbClient::run() {
 
         const uint32_t started = millis();
         TrafficSnapshot snapshot;
-        String error;
-        if (!fetch(centre, radiusKm, snapshot, error)) {
-            setStatus("error: " + error);
+        char error[kStatusSize] = {};
+        if (!fetch(centre, radiusKm, snapshot, error, sizeof(error))) {
+            reportError(error);
             wait(kErrorBackoffMs);
             continue;
+        }
+        if (lastError_[0] != '\0') {
+            log_->info("adsb.fi: working again");
+            lastError_[0] = '\0';
         }
         const uint32_t elapsed = millis() - started;
         {
             const Lock lock(mutex_);
-            status_ = String(snapshot.aircraft.size()) + " aircraft, " + String(elapsed) + " ms";
+            snprintf(status_, sizeof(status_), "%u aircraft, %lu ms",
+                     static_cast<unsigned>(snapshot.aircraft.size()),
+                     static_cast<unsigned long>(elapsed));
             pending_ = std::move(snapshot);
             hasPending_ = true;
         }
@@ -310,7 +346,8 @@ void AdsbClient::run() {
     }
 }
 
-bool AdsbClient::fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out, String& error) {
+bool AdsbClient::fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out, char* error,
+                       size_t errorSize) {
     const float radiusNm = std::clamp(radiusKm / geo::kKnotsToKmh, 1.0F, kMaxRadiusNm);
     const String url = "https://opendata.adsb.fi/api/v3/lat/" + String(centre.lat, 4) + "/lon/" +
                        String(centre.lon, 4) + "/dist/" + String(lroundf(radiusNm));
@@ -318,8 +355,11 @@ bool AdsbClient::fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out,
     HTTPClient http;
     const int code = get(http, client, url);
     if (code != HTTP_CODE_OK) {
-        error = code < 0 ? HTTPClient::errorToString(code) : "HTTP " + String(code);
-        Serial.printf("adsb.fi %s -> %d\n", url.c_str(), code);
+        if (code < 0) {
+            strlcpy(error, HTTPClient::errorToString(code).c_str(), errorSize);
+        } else {
+            snprintf(error, errorSize, "HTTP %d", code);
+        }
         http.end();
         return false;
     }
@@ -330,7 +370,7 @@ bool AdsbClient::fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out,
     WiFiClient& stream = http.getStream();
     if (!stream.find("\"ac\":[")) {
         http.end();
-        error = "no aircraft list";
+        strlcpy(error, "no aircraft list", errorSize);
         return false;
     }
     const JsonDocument filter = aircraftFilter();
@@ -345,7 +385,7 @@ bool AdsbClient::fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out,
             deserializeJson(ac, stream, DeserializationOption::Filter(filter));
         if (parseError) {
             http.end();
-            error = String("JSON ") + parseError.c_str();
+            snprintf(error, errorSize, "JSON %s", parseError.c_str());
             return false;
         }
         AircraftFix fix;

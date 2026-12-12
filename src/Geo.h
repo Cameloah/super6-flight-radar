@@ -67,13 +67,15 @@ inline Vec2 toLocalKm(LatLon centre, LatLon point) {
     return LocalProjection(centre).toKm(point);
 }
 
-// Position after moving `distKm` along a track (dead reckoning).
+// Position after moving `distKm` along a track (dead reckoning). The offset is small, so it is
+// worked out in float; only the sum is double.
 inline LatLon move(LatLon from, float trackDeg, float distKm) {
+    constexpr float kKmPerDegLatF = static_cast<float>(kKmPerDegLat);
     const float track = trackDeg * kDegToRadF;
-    const double dLat = static_cast<double>(distKm * cosf(track)) / kKmPerDegLat;
-    const double dLon =
-        static_cast<double>(distKm * sinf(track)) / (kKmPerDegLat * cos(from.lat * kDegToRad));
-    return {from.lat + dLat, from.lon + dLon};
+    const float latRad = static_cast<float>(from.lat) * kDegToRadF;
+    const float dLat = distKm * cosf(track) / kKmPerDegLatF;
+    const float dLon = distKm * sinf(track) / (kKmPerDegLatF * cosf(latRad));
+    return {from.lat + static_cast<double>(dLat), from.lon + static_cast<double>(dLon)};
 }
 
 } // namespace geo
