@@ -9,6 +9,8 @@ constexpr int kRadius = 114;      // outer ring, = rangeKm
 constexpr int kRimRadius = 117;   // aircraft beyond the range are shown as dots here
 constexpr float kRimMaxFactor = 1.6F; // ... if closer than this many ranges
 constexpr int kLineHeight = 8;        // label lines, Font0
+constexpr float kRotorRadius = 7;      // helicopter rotor blade length, px
+constexpr float kRotorDegPerMs = 0.3F; // rotor animation speed
 
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
@@ -128,13 +130,25 @@ void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::T
         prevY = py;
     }
 
-    if (track.fix.hasVelocity && !track.fix.onGround) {
-        const float a = track.fix.trackDeg * DEG_TO_RAD;
-        const float sa = sinf(a);
-        const float ca = cosf(a);
-        // Speed vector, length grows with ground speed
+    const bool moving = track.fix.hasVelocity && !track.fix.onGround;
+    const float a = moving ? track.fix.trackDeg * DEG_TO_RAD : 0.0F;
+    const float sa = sinf(a);
+    const float ca = cosf(a);
+    if (moving && view.showVector) { // speed vector, length grows with ground speed
         const float len = 8.0F + track.fix.gsKt / 30.0F;
         gfx.drawLine(x, y, x + sa * len, y - ca * len, dim(color, 0.6F));
+    }
+    if (track.fix.rotorcraft) {
+        // Helicopter: tail boom pointing back, and a spinning two-blade rotor (an X)
+        gfx.drawLine(x, y, x - sa * 8, y + ca * 8, color);
+        const float spin = fmodf(nowMs * kRotorDegPerMs, 90.0F) * DEG_TO_RAD;
+        for (const float blade : {spin, spin + static_cast<float>(HALF_PI)}) {
+            const float sb = sinf(blade) * kRotorRadius;
+            const float cb = cosf(blade) * kRotorRadius;
+            gfx.drawLine(x - sb, y + cb, x + sb, y - cb, color);
+        }
+        gfx.fillCircle(x, y, 2, color);
+    } else if (moving) {
         // Arrowhead pointing along the track
         gfx.fillTriangle(x + sa * 6, y - ca * 6,                          // nose
                          x - sa * 4 + ca * 4, y + ca * 4 + sa * 4,        // left wing
@@ -154,10 +168,12 @@ void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::T
         // First line 9 px below the aircraft, or the block ends 9 px above it
         const float firstY = y < cy_ ? y + 9 : y - 9 - (lines - 1) * kLineHeight;
         gfx.setTextDatum(x < kCenter ? middle_left : middle_right);
-        gfx.setTextColor(color);
+        // Military aircraft: name plate in red instead of the altitude colour
+        const uint16_t labelColor = track.fix.military ? rgb(255, 60, 60) : color;
+        gfx.setTextColor(labelColor);
         gfx.drawString(line1, labelX, firstY);
         if (lines == 2) {
-            gfx.setTextColor(dim(color, 0.7F));
+            gfx.setTextColor(dim(labelColor, 0.7F));
             gfx.drawString(line2, labelX, firstY + kLineHeight);
         }
     }

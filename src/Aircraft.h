@@ -18,6 +18,8 @@ struct AircraftFix {
     float trackDeg = 0;   // true track over ground, valid if hasVelocity
     bool hasVelocity = false;
     float seenPosS = 0;   // age of the position at the time of the response
+    bool military = false;   // listed as military in the aircraft database (dbFlags bit 0)
+    bool rotorcraft = false; // emitter category A7 (helicopter), as sent by the aircraft
 };
 
 // Result of one poll of the data source.

@@ -121,6 +121,7 @@ void buildHomePage() {
     home.slider(radarSettings, "brightness", "Brightness").unit("%");
     home.toggle(radarSettings, "sweep", "Radar sweep");
     home.toggle(radarSettings, "showType", "Aircraft type in labels");
+    home.toggle(radarSettings, "showVector", "Heading line");
     home.section("Traffic");
     home.value("Aircraft shown", []() { return static_cast<double>(traffic.tracks().size()); })
         .decimals(0);
@@ -229,6 +230,7 @@ void setup() {
     radarSettings.define("brightness", 60);
     radarSettings.define("sweep", true);
     radarSettings.define("showType", true);
+    radarSettings.define("showVector", true);
     radarSettings.loadAll();
 
     buildHomePage();
@@ -260,6 +262,7 @@ void loop() {
         view.rangeLabel = rangeLabel;
         view.sweep = radarSettings.getBool("sweep");
         view.showType = radarSettings.getBool("showType");
+        view.showVector = radarSettings.getBool("showVector");
         view.status = WiFi.isConnected() ? adsb.status() : String("WiFi setup");
         const uint32_t started = micros();
         radar.draw(lcd, band, traffic, view, millis());

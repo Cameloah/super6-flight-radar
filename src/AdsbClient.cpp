@@ -182,7 +182,7 @@ bool AdsbClient::fetch(double lat, double lon, float radiusKm, TrafficSnapshot& 
     }
     JsonDocument filter;
     for (const char* key : {"hex", "flight", "t", "lat", "lon", "alt_baro", "gs", "track",
-                            "seen_pos", "dst"}) {
+                            "seen_pos", "dst", "dbFlags", "category"}) {
         filter[key] = true;
     }
 
@@ -225,6 +225,8 @@ bool AdsbClient::fetch(double lat, double lon, float radiusKm, TrafficSnapshot& 
             fix.hasVelocity = true;
         }
         fix.seenPosS = ac["seen_pos"] | 0.0F;
+        fix.military = (ac["dbFlags"] | 0) & 1;
+        fix.rotorcraft = strcmp(ac["category"] | "", "A7") == 0;
         const float distance = ac["dst"] | 0.0F;
 
         if (out.aircraft.size() < kMaxAircraft) {

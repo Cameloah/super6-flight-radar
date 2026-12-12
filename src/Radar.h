@@ -16,6 +16,7 @@ class Radar {
         float rangeKm = 10;  // distance at the outer ring
         bool sweep = true;
         bool showType = true; // aircraft type below the callsign
+        bool showVector = true; // heading line ahead of the aircraft, length by speed
         const char* rangeLabel = "";
         String status;       // shown when there is no traffic to show
     };
