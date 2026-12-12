@@ -30,10 +30,10 @@ Display lcd;
 LGFX_Sprite band(&lcd); // half-screen frame buffer, see Radar
 
 AdsbClient adsb;
-uint32_t frameTimeUs = 0; // time to draw and send the last frame
+float framesPerSecond = 0; // measured over the last second
 uint32_t bootScreenUntil = 0; // the start screen stays until then, then the radar takes over
 
-constexpr pu::Semver kVersion{0, 5, 0};
+constexpr pu::Semver kVersion{1, 0, 0};
 Traffic traffic;
 Radar radar;
 Runways runways;
@@ -258,11 +258,12 @@ void buildHomePage() {
     home.toggle(radarSettings, "showType", "Aircraft type in labels");
     home.toggle(radarSettings, "showVector", "Heading line");
     home.toggle(radarSettings, "runways", "Runways");
+    home.toggle(radarSettings, "metric", "Metric units (m, km/h)");
     home.section("Traffic");
     home.value("Aircraft shown", []() { return static_cast<double>(traffic.tracks().size()); })
         .decimals(0);
     home.value("Data", []() { return adsb.status(); });
-    home.value("Frame time", []() { return frameTimeUs / 1000.0; }).unit("ms").decimals(1);
+    home.value("Frame rate", []() { return static_cast<double>(framesPerSecond); }).unit("fps").decimals(0);
 }
 
 String versionText() {
@@ -363,6 +364,7 @@ void setup() {
     radarSettings.define("showType", true);
     radarSettings.define("showVector", true);
     radarSettings.define("runways", true);
+    radarSettings.define("metric", false);
     radarSettings.loadAll();
 
     buildHomePage();
@@ -416,13 +418,21 @@ void loop() {
         view.sweep = radarSettings.getBool("sweep");
         view.showType = radarSettings.getBool("showType");
         view.showVector = radarSettings.getBool("showVector");
+        view.metric = radarSettings.getBool("metric");
         if (radarSettings.getBool("runways")) {
             runways.setCentre(view.centreLat, view.centreLon);
             view.runways = &runways;
         }
         view.status = WiFi.isConnected() ? adsb.status() : String("WiFi setup");
-        const uint32_t started = micros();
         radar.draw(lcd, band, traffic, view, millis());
-        frameTimeUs = micros() - started;
+
+        static uint32_t fpsSince = lastFrame;
+        static uint32_t frames = 0;
+        ++frames;
+        if (lastFrame - fpsSince >= 1000) {
+            framesPerSecond = frames * 1000.0F / static_cast<float>(lastFrame - fpsSince);
+            fpsSince = lastFrame;
+            frames = 0;
+        }
     }
 }

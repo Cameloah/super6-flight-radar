@@ -317,13 +317,21 @@ void Radar::drawPanelText(LGFX_Sprite& gfx, const Traffic::Track& track, const V
     if (fix.onGround) {
         strlcpy(alt, "GND", sizeof(alt));
     } else if (fix.hasAlt) {
-        snprintf(alt, sizeof(alt), "%ld ft", static_cast<long>(fix.altFt));
+        if (view.metric) {
+            snprintf(alt, sizeof(alt), "%ld m", lroundf(fix.altFt * 0.3048F / 10) * 10);
+        } else {
+            snprintf(alt, sizeof(alt), "%ld ft", static_cast<long>(fix.altFt));
+        }
     } else {
         strlcpy(alt, "alt ?", sizeof(alt));
     }
     char speed[12] = "";
     if (fix.hasVelocity) {
-        snprintf(speed, sizeof(speed), "%d kt", static_cast<int>(lroundf(fix.gsKt)));
+        if (view.metric) {
+            snprintf(speed, sizeof(speed), "%d km/h", static_cast<int>(lroundf(fix.gsKt * 1.852F)));
+        } else {
+            snprintf(speed, sizeof(speed), "%d kt", static_cast<int>(lroundf(fix.gsKt)));
+        }
     }
     constexpr int kArrowGap = 14; // room for the arrow between the two values
     const int altWidth = gfx.textWidth(alt);

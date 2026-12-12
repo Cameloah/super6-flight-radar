@@ -21,6 +21,7 @@ class Radar {
         bool sweep = true;
         bool showType = true; // aircraft type below the callsign
         bool showVector = true; // heading line ahead of the aircraft, length by speed
+        bool metric = false;    // altitude in m and speed in km/h instead of ft and kt
         const Runways* runways = nullptr; // drawn under the traffic if set
         const char* rangeLabel = "";
         String status;       // shown when there is no traffic to show
