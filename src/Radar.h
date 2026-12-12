@@ -17,18 +17,18 @@ class Radar {
         bool markHome = false; // centre is not home: show a home marker at homeLat/homeLon
         double homeLat = 0;
         double homeLon = 0;
-        float rangeKm = 10;  // distance at the outer ring
+        float rangeKm = 10; // distance at the outer ring
         bool sweep = true;
-        bool showType = true; // aircraft type below the callsign
-        bool showVector = true; // heading line ahead of the aircraft, length by speed
-        bool metric = false;    // altitude in m and speed in km/h instead of ft and kt
+        bool showType = true;             // aircraft type below the callsign
+        bool showVector = true;           // heading line ahead of the aircraft, length by speed
+        bool metric = false;              // altitude in m and speed in km/h instead of ft and kt
         const Runways* runways = nullptr; // drawn under the traffic if set
         const char* rangeLabel = "";
-        String status;       // shown when there is no traffic to show
+        String status; // shown when there is no traffic to show
         // Focus: the selected aircraft is highlighted with an info panel, the others dimmed
         bool focus = false;
         uint32_t selectedIcao = 0;
-        String route;        // of the selected aircraft, e.g. "FRA > JFK  New York"; may be empty
+        String route; // of the selected aircraft, e.g. "FRA > JFK  New York"; may be empty
     };
 
     void draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traffic, const View& view,
@@ -48,6 +48,6 @@ class Radar {
     void drawPanelBox(LGFX_Sprite& gfx);
     void drawPanelText(LGFX_Sprite& gfx, const Traffic::Track& track, const View& view);
 
-    int cy_ = 120; // y of the radar centre in the current band
+    int cy_ = 120;         // y of the radar centre in the current band
     bool panelUp_ = false; // info panel in the upper half (the selected aircraft is in the lower)
 };

@@ -6,21 +6,21 @@
 
 // One aircraft report as received from the data source.
 struct AircraftFix {
-    uint32_t icao = 0;    // 24-bit ICAO address; bit 31 set for non-ICAO (TIS-B) addresses
+    uint32_t icao = 0; // 24-bit ICAO address; bit 31 set for non-ICAO (TIS-B) addresses
     char callsign[9] = {};
-    char type[5] = {};    // ICAO type designator, e.g. "A320"
-    char desc[28] = {};   // type in words, e.g. "AIRBUS A-320" (from the aircraft database)
+    char type[5] = {};  // ICAO type designator, e.g. "A320"
+    char desc[28] = {}; // type in words, e.g. "AIRBUS A-320" (from the aircraft database)
     double lat = 0;
     double lon = 0;
-    int32_t altFt = 0;    // barometric altitude, valid if hasAlt
+    int32_t altFt = 0; // barometric altitude, valid if hasAlt
     bool hasAlt = false;
     bool onGround = false;
-    float gsKt = 0;       // ground speed, valid if hasVelocity
-    float trackDeg = 0;   // true track over ground, valid if hasVelocity
+    float gsKt = 0;     // ground speed, valid if hasVelocity
+    float trackDeg = 0; // true track over ground, valid if hasVelocity
     bool hasVelocity = false;
-    int16_t rateFpm = 0;  // vertical rate, ft/min, valid if hasRate
+    int16_t rateFpm = 0; // vertical rate, ft/min, valid if hasRate
     bool hasRate = false;
-    float seenPosS = 0;   // age of the position at the time of the response
+    float seenPosS = 0;      // age of the position at the time of the response
     bool military = false;   // listed as military in the aircraft database (dbFlags bit 0)
     bool rotorcraft = false; // emitter category A7 (helicopter), as sent by the aircraft
 };

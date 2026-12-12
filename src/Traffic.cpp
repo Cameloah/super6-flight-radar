@@ -6,10 +6,10 @@
 
 namespace {
 
-constexpr uint32_t kMaxPredictMs = 30000;  // stop extrapolating stale positions
-constexpr uint32_t kDropAfterMs = 20000;   // forget aircraft missing from snapshots
-constexpr float kMaxPositionAgeS = 30.0F;  // ignore positions older than this
-constexpr uint32_t kCorrectionMs = 1500;   // time to blend into a new position
+constexpr uint32_t kMaxPredictMs = 30000; // stop extrapolating stale positions
+constexpr uint32_t kDropAfterMs = 20000;  // forget aircraft missing from snapshots
+constexpr float kMaxPositionAgeS = 30.0F; // ignore positions older than this
+constexpr uint32_t kCorrectionMs = 1500;  // time to blend into a new position
 constexpr float kTrailMinStepKm = 0.15F;
 
 } // namespace
@@ -68,9 +68,8 @@ void Traffic::merge(const TrafficSnapshot& snapshot) {
         float dx;
         float dy;
         const int last = track.trailCount - 1;
-        geo::toLocalKm(track.fix.lat, track.fix.lon,
-                       last >= 0 ? track.trailLat[last] : 0, last >= 0 ? track.trailLon[last] : 0,
-                       dx, dy);
+        geo::toLocalKm(track.fix.lat, track.fix.lon, last >= 0 ? track.trailLat[last] : 0,
+                       last >= 0 ? track.trailLon[last] : 0, dx, dy);
         if (last < 0 || dx * dx + dy * dy > kTrailMinStepKm * kTrailMinStepKm) {
             if (updated.trailCount == kTrailLength) {
                 std::copy(updated.trailLat + 1, updated.trailLat + kTrailLength, updated.trailLat);

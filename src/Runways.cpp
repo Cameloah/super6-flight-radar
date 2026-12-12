@@ -5,12 +5,12 @@
 
 namespace {
 
-constexpr float kRebuildKm = 40;         // centre this far from the anchor: rebuild the list
-constexpr float kMaxDistanceKm = 220;    // largest range (150 km) + kRebuildKm + margin
-constexpr size_t kMaxRunways = 256;      // RAM cap; more than enough even around big hubs
-constexpr float kLargeOnlyAboveKm = 60;  // at larger ranges only large airports are drawn
-constexpr float kLabelsUpToKm = 40;      // airport codes only when zoomed in this far
-constexpr float kMinHalfWidthPx = 1.0F;  // runways stay visible when zoomed out
+constexpr float kRebuildKm = 40;        // centre this far from the anchor: rebuild the list
+constexpr float kMaxDistanceKm = 220;   // largest range (150 km) + kRebuildKm + margin
+constexpr size_t kMaxRunways = 256;     // RAM cap; more than enough even around big hubs
+constexpr float kLargeOnlyAboveKm = 60; // at larger ranges only large airports are drawn
+constexpr float kLabelsUpToKm = 40;     // airport codes only when zoomed in this far
+constexpr float kMinHalfWidthPx = 1.0F; // runways stay visible when zoomed out
 
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
@@ -105,6 +105,7 @@ void Runways::draw(LGFX_Sprite& gfx, int cx, int cy, float pxPerKm, float rangeK
             continue; // near the rim the text would be cut by the bezel
         }
         // Below the airport, clear of the runways at small ranges
-        gfx.drawString(kRunwayAirports[l.airport].ident, cx + l.x * pxPerKm, cy - l.y * pxPerKm + 6);
+        gfx.drawString(kRunwayAirports[l.airport].ident, cx + l.x * pxPerKm,
+                       cy - l.y * pxPerKm + 6);
     }
 }

@@ -4,11 +4,11 @@
 
 namespace {
 
-constexpr int kCenter = 120;  // x centre; the y centre is cy_ (depends on the band)
-constexpr int kRadius = 114;      // outer ring, = rangeKm
-constexpr int kRimRadius = 117;   // aircraft beyond the range are shown as dots here
-constexpr float kRimMaxFactor = 1.6F; // ... if closer than this many ranges
-constexpr int kLineHeight = 8;        // label lines, Font0
+constexpr int kCenter = 120;           // x centre; the y centre is cy_ (depends on the band)
+constexpr int kRadius = 114;           // outer ring, = rangeKm
+constexpr int kRimRadius = 117;        // aircraft beyond the range are shown as dots here
+constexpr float kRimMaxFactor = 1.6F;  // ... if closer than this many ranges
+constexpr int kLineHeight = 8;         // label lines, Font0
 constexpr float kRotorRadius = 7;      // helicopter rotor blade length, px
 constexpr float kRotorDegPerMs = 0.3F; // rotor animation speed
 constexpr float kDimFactor = 0.35F;    // other aircraft in focus mode
@@ -17,7 +17,8 @@ constexpr int kSelectRadius = 10;      // ring around the selected aircraft
 constexpr int kPanelHalfWidth = 80;
 constexpr int kPanelTop = 30;
 constexpr int kPanelBottom = 87;
-constexpr float kPanelSwitchPx = 15;   // the panel changes sides once the aircraft is this far past the middle
+constexpr float kPanelSwitchPx =
+    15; // the panel changes sides once the aircraft is this far past the middle
 
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
@@ -77,8 +78,8 @@ void Radar::drawScope(LGFX_Sprite& gfx, const View& view, uint32_t nowMs) {
     for (int deg = 0; deg < 360; deg += 30) { // ticks on the outer ring
         const float a = deg * DEG_TO_RAD;
         const int inner = deg % 90 == 0 ? kRadius - 8 : kRadius - 4;
-        gfx.drawLine(kCenter + sinf(a) * inner, cy_ - cosf(a) * inner,
-                     kCenter + sinf(a) * kRadius, cy_ - cosf(a) * kRadius, kRing);
+        gfx.drawLine(kCenter + sinf(a) * inner, cy_ - cosf(a) * inner, kCenter + sinf(a) * kRadius,
+                     cy_ - cosf(a) * kRadius, kRing);
     }
 
     if (view.sweep) {
@@ -104,8 +105,8 @@ void Radar::drawScope(LGFX_Sprite& gfx, const View& view, uint32_t nowMs) {
 void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::Track& track,
                       const View& view, uint32_t nowMs, Emphasis emphasis) {
     const float pxPerKm = kRadius / view.rangeKm;
-    const uint16_t color =
-        emphasis == Emphasis::Dimmed ? dim(altitudeColor(track.fix), kDimFactor) : altitudeColor(track.fix);
+    const uint16_t color = emphasis == Emphasis::Dimmed ? dim(altitudeColor(track.fix), kDimFactor)
+                                                        : altitudeColor(track.fix);
 
     double lat;
     double lon;
@@ -131,7 +132,8 @@ void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::T
     for (int i = track.trailCount - 1; i >= 0; --i) {
         float tx;
         float ty;
-        geo::toLocalKm(view.centreLat, view.centreLon, track.trailLat[i], track.trailLon[i], tx, ty);
+        geo::toLocalKm(view.centreLat, view.centreLon, track.trailLat[i], track.trailLon[i], tx,
+                       ty);
         const float px = kCenter + tx * pxPerKm;
         const float py = cy_ - ty * pxPerKm;
         const float fade = 0.55F * (i + 1) / (track.trailCount + 1);
@@ -160,8 +162,8 @@ void Radar::drawTrack(LGFX_Sprite& gfx, const Traffic& traffic, const Traffic::T
         gfx.fillCircle(x, y, 2, color);
     } else if (moving) {
         // Arrowhead pointing along the track
-        gfx.fillTriangle(x + sa * 6, y - ca * 6,                          // nose
-                         x - sa * 4 + ca * 4, y + ca * 4 + sa * 4,        // left wing
+        gfx.fillTriangle(x + sa * 6, y - ca * 6,                           // nose
+                         x - sa * 4 + ca * 4, y + ca * 4 + sa * 4,         // left wing
                          x - sa * 4 - ca * 4, y + ca * 4 - sa * 4, color); // right wing
     } else {
         gfx.fillCircle(x, y, 3, color);
@@ -266,8 +268,8 @@ void Radar::drawHomeMarker(LGFX_Sprite& gfx, const View& view) {
 
 // The info panel goes to the half away from the selected aircraft, with some hysteresis so it
 // does not flip back and forth while the aircraft crosses the middle.
-void Radar::updatePanelSide(const Traffic& traffic, const Traffic::Track& selected, const View& view,
-                            uint32_t nowMs) {
+void Radar::updatePanelSide(const Traffic& traffic, const Traffic::Track& selected,
+                            const View& view, uint32_t nowMs) {
     double lat;
     double lon;
     traffic.position(selected, nowMs, lat, lon);
@@ -288,10 +290,10 @@ int Radar::panelTop() const {
 
 void Radar::drawPanelBox(LGFX_Sprite& gfx) {
     const int top = panelTop();
-    gfx.fillRoundRect(kCenter - kPanelHalfWidth, top, kPanelHalfWidth * 2, kPanelBottom - kPanelTop, 6,
-                      kBackground);
-    gfx.drawRoundRect(kCenter - kPanelHalfWidth, top, kPanelHalfWidth * 2, kPanelBottom - kPanelTop, 6,
-                      kRing);
+    gfx.fillRoundRect(kCenter - kPanelHalfWidth, top, kPanelHalfWidth * 2, kPanelBottom - kPanelTop,
+                      6, kBackground);
+    gfx.drawRoundRect(kCenter - kPanelHalfWidth, top, kPanelHalfWidth * 2, kPanelBottom - kPanelTop,
+                      6, kRing);
 }
 
 // Panel content: callsign, type in words, altitude with climb/descent arrow and speed, and the
@@ -305,7 +307,8 @@ void Radar::drawPanelText(LGFX_Sprite& gfx, const Traffic::Track& track, const V
 
     gfx.setFont(&fonts::Font2);
     gfx.setTextColor(fix.military ? rgb(255, 60, 60) : color);
-    const char* name = fix.callsign[0] != '\0' ? fix.callsign : (fix.type[0] != '\0' ? fix.type : "?");
+    const char* name =
+        fix.callsign[0] != '\0' ? fix.callsign : (fix.type[0] != '\0' ? fix.type : "?");
     gfx.drawString(name, kCenter, top + 10);
 
     gfx.setFont(&fonts::Font0);

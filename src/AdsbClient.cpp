@@ -9,14 +9,16 @@
 
 namespace {
 
-constexpr uint32_t kPollIntervalMs = 5000;  // adsb.fi allows 1 request per second
+constexpr uint32_t kPollIntervalMs = 5000; // adsb.fi allows 1 request per second
 constexpr uint32_t kErrorBackoffMs = 15000;
 constexpr size_t kMaxAircraft = 80;
-constexpr float kMaxRadiusNm = 250.0F;     // adsb.fi limit
+constexpr float kMaxRadiusNm = 250.0F; // adsb.fi limit
 
 class Lock {
   public:
-    explicit Lock(SemaphoreHandle_t mutex) : mutex_(mutex) { xSemaphoreTake(mutex_, portMAX_DELAY); }
+    explicit Lock(SemaphoreHandle_t mutex) : mutex_(mutex) {
+        xSemaphoreTake(mutex_, portMAX_DELAY);
+    }
     ~Lock() { xSemaphoreGive(mutex_); }
 
   private:
@@ -270,9 +272,9 @@ bool AdsbClient::fetch(double lat, double lon, float radiusKm, TrafficSnapshot& 
         return false;
     }
     JsonDocument filter;
-    for (const char* key : {"hex", "flight", "t", "lat", "lon", "alt_baro", "gs", "track",
-                            "seen_pos", "dst", "dbFlags", "category", "desc", "baro_rate",
-                            "geom_rate"}) {
+    for (const char* key :
+         {"hex", "flight", "t", "lat", "lon", "alt_baro", "gs", "track", "seen_pos", "dst",
+          "dbFlags", "category", "desc", "baro_rate", "geom_rate"}) {
         filter[key] = true;
     }
 

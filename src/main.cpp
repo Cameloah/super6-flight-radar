@@ -5,8 +5,8 @@
 // and drawn into a full-screen sprite that is pushed in one go, so nothing flickers (Radar).
 
 #include <Arduino.h>
-#include <ProjectUtils.h>
 #include <HTTPClient.h>
+#include <ProjectUtils.h>
 #include <WiFi.h>
 
 #include <algorithm>
@@ -30,7 +30,7 @@ Display lcd;
 LGFX_Sprite band(&lcd); // half-screen frame buffer, see Radar
 
 AdsbClient adsb;
-float framesPerSecond = 0; // measured over the last second
+float framesPerSecond = 0;    // measured over the last second
 uint32_t bootScreenUntil = 0; // the start screen stays until then, then the radar takes over
 
 constexpr pu::Semver kVersion{1, 0, 0};
@@ -71,7 +71,7 @@ float shownRangeKm(uint32_t nowMs) {
     return shown;
 }
 
-Button button(pins::kButton);
+Button button;
 
 // Button-driven view modes:
 //   Radar  - normal view around home. Tap: next range. Long: Focus on the nearest aircraft.
@@ -140,7 +140,7 @@ bool selectAircraft(bool first) {
 }
 
 void handleButton() {
-    switch (button.poll(millis())) {
+    switch (button.update(digitalRead(pins::kButton) == LOW, millis())) {
     case Button::Gesture::Tap:
         if (mode == Mode::Focus) {
             selectAircraft(false);
@@ -252,7 +252,11 @@ void buildHomePage() {
     home.button("Locate me (approximate)", locateByIp);
     home.value("Location", []() { return locationStatus; });
     home.section("Display");
-    home.slider(radarSettings, "rangeKm", "Range").min(kMinRangeKm).max(kMaxRangeKm).step(1).unit("km");
+    home.slider(radarSettings, "rangeKm", "Range")
+        .min(kMinRangeKm)
+        .max(kMaxRangeKm)
+        .step(1)
+        .unit("km");
     home.slider(radarSettings, "brightness", "Brightness").unit("%");
     home.toggle(radarSettings, "sweep", "Radar sweep");
     home.toggle(radarSettings, "showType", "Aircraft type in labels");
@@ -263,11 +267,14 @@ void buildHomePage() {
     home.value("Aircraft shown", []() { return static_cast<double>(traffic.tracks().size()); })
         .decimals(0);
     home.value("Data", []() { return adsb.status(); });
-    home.value("Frame rate", []() { return static_cast<double>(framesPerSecond); }).unit("fps").decimals(0);
+    home.value("Frame rate", []() { return static_cast<double>(framesPerSecond); })
+        .unit("fps")
+        .decimals(0);
 }
 
 String versionText() {
-    return "v" + String(kVersion.major) + "." + String(kVersion.minor) + "." + String(kVersion.patch);
+    return "v" + String(kVersion.major) + "." + String(kVersion.minor) + "." +
+           String(kVersion.patch);
 }
 
 // Start screen: project name, firmware version and the WiFi state below. Drawn straight onto the
@@ -322,7 +329,7 @@ void applySettings() {
 
 void setup() {
     Serial.begin(115200);
-    button.begin();
+    pinMode(pins::kButton, INPUT_PULLUP);
 
     // Allocate the 57 KB band buffer first, while internal RAM is still in one piece.
     lcd.init();
@@ -334,10 +341,12 @@ void setup() {
 
     // The Super Mini's tiny chip antenna and LDO can't handle full TX power: WiFi neither
     // connects nor shows its access point. Lower it every time the radio starts.
-    WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { WiFi.setTxPower(WIFI_POWER_8_5dBm); },
-                 ARDUINO_EVENT_WIFI_STA_START);
-    WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { WiFi.setTxPower(WIFI_POWER_8_5dBm); },
-                 ARDUINO_EVENT_WIFI_AP_START);
+    WiFi.onEvent(
+        [](arduino_event_id_t, arduino_event_info_t) { WiFi.setTxPower(WIFI_POWER_8_5dBm); },
+        ARDUINO_EVENT_WIFI_STA_START);
+    WiFi.onEvent(
+        [](arduino_event_id_t, arduino_event_info_t) { WiFi.setTxPower(WIFI_POWER_8_5dBm); },
+        ARDUINO_EVENT_WIFI_AP_START);
 
     config.deviceName = "Super6";
     config.firmwareVersion = kVersion;

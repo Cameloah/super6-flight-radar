@@ -21,10 +21,10 @@ class Runways {
     struct Near {
         float x1, y1, x2, y2; // runway ends, km from the anchor (x east, y north)
         float halfWidthKm;
-        uint16_t airport;     // index into kRunwayAirports
+        uint16_t airport; // index into kRunwayAirports
     };
     struct Label {
-        float x, y;           // airport centre (mean of its runway midpoints), km from the anchor
+        float x, y; // airport centre (mean of its runway midpoints), km from the anchor
         uint16_t airport;
     };
 
