@@ -76,7 +76,9 @@ immediately followed by a long press).
 
 **Other**
 - Night dimming by time of day (NTP).
-- Web home page with live aircraft list and all settings.
+- Web home page with live aircraft list, frame rate and all settings; altitude and speed in
+  aviation units (ft, kt) or metric (m, km/h).
+- Chip temperature on the device info page (`/info`).
 
 Reference projects: [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32-Plane-Radar) (MIT),
 [arvis91/deskradar](https://github.com/arvis91/deskradar).
