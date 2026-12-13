@@ -40,6 +40,14 @@ class Radar {
   private:
     enum class Emphasis : uint8_t { Normal, Dimmed, Selected };
 
+    // A trail point on screen: px from the radar centre, and its age (0 = now, 255 = the start
+    // of the trail). Small, as every aircraft carries up to Traffic::kMaxPathPoints of them.
+    struct TrailPoint {
+        int16_t x = 0;
+        int16_t y = 0;
+        uint8_t age = 0;
+    };
+
     // One aircraft as it appears in this frame. Screen offsets are in pixels from the radar
     // centre, x to the right and y down.
     struct Blip {
@@ -48,7 +56,8 @@ class Radar {
         bool onRim = false; // beyond the range: drawn as a dot on the outer ring
         uint16_t color = 0;
         Emphasis emphasis = Emphasis::Normal;
-        geo::Vec2 trail[Traffic::kTrailLength];
+        // Path behind the aircraft, newest first, starting at the aircraft itself
+        TrailPoint trail[Traffic::kMaxPathPoints];
         int trailCount = 0;
     };
 

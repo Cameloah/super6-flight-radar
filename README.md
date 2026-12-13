@@ -81,7 +81,9 @@ web console, OTA and GitHub-release updates) and [LovyanGFX](https://github.com/
   little RAM for the HTTPS requests (about 50 KB each) without PSRAM.
 - Range rings, compass letters, optional sweep.
 - Aircraft: heading symbol, speed vector, label (callsign / altitude) pointing towards the centre,
-  colour by altitude, short fading trail.
+  colour by altitude, fading trail. The trail covers a time that grows with the range, so it looks
+  the same at every zoom: an airliner at cruise (450 kt) draws one as long as the radius.
+- Aircraft on the ground have no label, so airports stay readable.
 - Aircraft beyond the outer ring: dot on the bezel at the correct bearing.
 - Runways of large and medium airports (switch on the home page), airport codes when zoomed in.
   Data from [OurAirports](https://ourairports.com/data/) (public domain), built into the firmware

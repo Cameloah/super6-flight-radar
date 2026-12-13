@@ -17,6 +17,12 @@ constexpr float kSweepDegPerMs = 0.09F; // one turn every 4 s
 constexpr float kDimFactor = 0.35F;     // other aircraft in focus mode
 constexpr int kSelectRadius = 10;       // ring around the selected aircraft
 constexpr int kClimbArrowFpm = 300;     // climb/descent arrow from this vertical rate
+// Trails show the last stretch of flight, for a time that grows with the range, so they look the
+// same at every zoom: an airliner at cruise speed draws a trail as long as the radius, a faster
+// aircraft a longer one. (At 150 km that is 648 s, see Traffic::kTrailLength.)
+constexpr float kTrailReferenceKt = 450;
+constexpr float kTrailRadiusFraction = 1.0F;
+constexpr float kTrailBrightness = 0.55F; // next to the aircraft, fading to 0 at the end
 // Info panel in focus mode, relative to the radar centre (the box stays inside the round screen)
 constexpr int kPanelHalfWidth = 80;
 constexpr int kPanelTop = 30;
@@ -59,6 +65,12 @@ uint16_t hsv(float hueDeg, float s, float v) {
     const float m = v - c;
     const auto channel = [m](float value) { return static_cast<uint8_t>((value + m) * 255); };
     return palette::rgb(channel(r), channel(g), channel(b));
+}
+
+uint32_t trailWindowMs(float rangeKm) {
+    const float seconds =
+        rangeKm * kTrailRadiusFraction / (kTrailReferenceKt * geo::kKnotsToKmPerS);
+    return static_cast<uint32_t>(seconds * 1000.0F);
 }
 
 // Point on a circle around `centre`, at `deg` clockwise from north (screen y is down).
@@ -128,6 +140,8 @@ void Radar::project(const Traffic& traffic, const View& view, uint32_t nowMs) {
         return Vec2{km.x * pxPerKm, -km.y * pxPerKm};
     };
 
+    const uint32_t trailMs = trailWindowMs(view.rangeKm);
+    Traffic::PathPoint path[Traffic::kMaxPathPoints];
     blips_.clear();
     selected_ = nullptr;
     for (const Traffic::Track& track : traffic.tracks()) {
@@ -143,10 +157,13 @@ void Radar::project(const Traffic& traffic, const View& view, uint32_t nowMs) {
             blip.onRim = true;
             blip.px = {blip.px.x / distPx * kRimRadius, blip.px.y / distPx * kRimRadius};
         } else {
-            for (int i = 0; i < track.trailCount; ++i) {
-                blip.trail[i] = toPx(track.trail[i]);
+            blip.trailCount = traffic.path(track, nowMs, trailMs, path);
+            for (int i = 0; i < blip.trailCount; ++i) {
+                const Vec2 px = toPx(path[i].position);
+                blip.trail[i] = {static_cast<int16_t>(lroundf(px.x)),
+                                 static_cast<int16_t>(lroundf(px.y)),
+                                 static_cast<uint8_t>(lroundf(path[i].age * 255))};
             }
-            blip.trailCount = track.trailCount;
         }
         blip.emphasis = selected     ? Emphasis::Selected
                         : view.focus ? Emphasis::Dimmed
@@ -234,23 +251,25 @@ void Radar::drawBlip(LGFX_Sprite& gfx, Vec2 origin, const Blip& blip, const View
         gfx.drawCircle(at.x, at.y, kSelectRadius, palette::kSelection); // details in the panel
         break;
     case Emphasis::Normal:
-        drawLabel(gfx, at, blip, view);
+        if (!blip.fix->onGround) { // parked aircraft crowd the airports, so no labels there
+            drawLabel(gfx, at, blip, view);
+        }
         break;
     case Emphasis::Dimmed:
         break; // no label
     }
 }
 
-// Past positions, from the aircraft back to the oldest, fading out.
+// The path behind the aircraft, fading out with age.
 void Radar::drawTrail(LGFX_Sprite& gfx, Vec2 origin, const Blip& blip) const {
-    Vec2 previous = blip.px;
-    for (int i = blip.trailCount - 1; i >= 0; --i) {
-        const Vec2 point = blip.trail[i];
-        const float fade =
-            0.55F * static_cast<float>(i + 1) / static_cast<float>(blip.trailCount + 1);
-        gfx.drawLine(origin.x + previous.x, origin.y + previous.y, origin.x + point.x,
-                     origin.y + point.y, dim(blip.color, fade));
-        previous = point;
+    const int x0 = static_cast<int>(origin.x);
+    const int y0 = static_cast<int>(origin.y);
+    for (int i = 1; i < blip.trailCount; ++i) {
+        const TrailPoint& newer = blip.trail[i - 1];
+        const TrailPoint& older = blip.trail[i];
+        const float age = static_cast<float>(newer.age + older.age) / (2 * 255.0F);
+        gfx.drawLine(x0 + newer.x, y0 + newer.y, x0 + older.x, y0 + older.y,
+                     dim(blip.color, kTrailBrightness * (1.0F - age)));
     }
 }
 

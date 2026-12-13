@@ -185,15 +185,62 @@ void test_traffic_drops_aircraft_missing_from_snapshots() {
     TEST_ASSERT_NULL(traffic.find(1));
 }
 
-void test_traffic_trail_keeps_the_last_positions() {
+// An aircraft flying east at 360 kt (0.1852 km/s), reported every 7 s: fix i at 10 s + 7 s * i.
+constexpr double kKmPerSecond = 0.1852;
+constexpr uint32_t kFixEveryMs = 7000;
+uint32_t fixTime(int i) {
+    return 10000 + kFixEveryMs * i;
+}
+Traffic flownFixes(int fixes) {
     Traffic traffic;
-    for (int i = 0; i < 12; ++i) { // 1 km steps, more than the trail holds
-        traffic.merge(snapshot(10000 + i * 1000, {eastbound(1, east(i))}));
+    for (int i = 0; i < fixes; ++i) {
+        traffic.merge(snapshot(fixTime(i), {eastbound(1, east(kKmPerSecond * 7 * i))}));
     }
+    return traffic;
+}
+
+void test_traffic_trail_points_are_spread_over_time() {
+    const Traffic traffic = flownFixes(150); // 17.5 minutes
     const Traffic::Track& track = traffic.tracks().front();
     TEST_ASSERT_EQUAL(Traffic::kTrailLength, track.trailCount);
-    const geo::Vec2 newest = geo::toLocalKm(kHome, track.trail[Traffic::kTrailLength - 1]);
-    TEST_ASSERT_FLOAT_WITHIN(0.01F, 10.0F, newest.x); // the previous fix
+    const Traffic::TrailPoint* trail = track.trail;
+    TEST_ASSERT_EQUAL_UINT32(fixTime(148), trail[Traffic::kTrailLength - 1].atMs); // previous fix
+    for (int i = 1; i < Traffic::kTrailLength - 1; ++i) {
+        TEST_ASSERT_TRUE(trail[i].atMs - trail[i - 1].atMs >= Traffic::kTrailSpacingMs);
+    }
+    // Reaches back far enough for the longest trail drawn (648 s)
+    TEST_ASSERT_TRUE(trail[Traffic::kTrailLength - 1].atMs - trail[0].atMs >= 648000);
+}
+
+void test_traffic_path_ends_exactly_at_the_window() {
+    const Traffic traffic = flownFixes(8);
+    const Traffic::Track& track = traffic.tracks().front();
+    Traffic::PathPoint path[Traffic::kMaxPathPoints];
+    const uint32_t now = fixTime(7) + 3000;
+    const double lastFixKm = kKmPerSecond * 7 * 7;
+
+    // 5 s: from the aircraft back past the latest fix (3 s ago) to where it was 5 s ago
+    TEST_ASSERT_EQUAL(3, traffic.path(track, now, 5000, path));
+    TEST_ASSERT_FLOAT_WITHIN(0.01F, lastFixKm + 3 * kKmPerSecond,
+                             geo::toLocalKm(kHome, path[0].position).x);
+    TEST_ASSERT_FLOAT_WITHIN(0.01F, lastFixKm, geo::toLocalKm(kHome, path[1].position).x);
+    TEST_ASSERT_FLOAT_WITHIN(0.001F, 0.6F, path[1].age);
+    TEST_ASSERT_FLOAT_WITHIN(0.01F, lastFixKm - 2 * kKmPerSecond,
+                             geo::toLocalKm(kHome, path[2].position).x);
+    TEST_ASSERT_EQUAL_FLOAT(1.0F, path[2].age);
+
+    // 20 s: over stored points; the path is straight, so the end is 20 s of flight back
+    const int count = traffic.path(track, now, 20000, path);
+    TEST_ASSERT_FLOAT_WITHIN(0.01F, lastFixKm - 17 * kKmPerSecond,
+                             geo::toLocalKm(kHome, path[count - 1].position).x);
+    TEST_ASSERT_EQUAL_FLOAT(1.0F, path[count - 1].age);
+}
+
+void test_traffic_path_is_shorter_while_the_history_is() {
+    const Traffic traffic = flownFixes(1);
+    Traffic::PathPoint path[Traffic::kMaxPathPoints];
+    TEST_ASSERT_EQUAL(2, traffic.path(traffic.tracks().front(), fixTime(0) + 2000, 60000, path));
+    TEST_ASSERT_FLOAT_WITHIN(0.001F, 2.0F / 60, path[1].age); // the only fix, 2 s ago
 }
 
 // ---------- ViewController ----------
@@ -317,7 +364,9 @@ int main() {
     RUN_TEST(test_traffic_does_not_move_aircraft_on_the_ground);
     RUN_TEST(test_traffic_blends_a_correction_smoothly);
     RUN_TEST(test_traffic_drops_aircraft_missing_from_snapshots);
-    RUN_TEST(test_traffic_trail_keeps_the_last_positions);
+    RUN_TEST(test_traffic_trail_points_are_spread_over_time);
+    RUN_TEST(test_traffic_path_ends_exactly_at_the_window);
+    RUN_TEST(test_traffic_path_is_shorter_while_the_history_is);
     RUN_TEST(test_view_range_presets_cycle);
     RUN_TEST(test_view_tap_in_radar_mode_asks_for_the_next_range);
     RUN_TEST(test_view_focus_selects_by_distance_within_range);
