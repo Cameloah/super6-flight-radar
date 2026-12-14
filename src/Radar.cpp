@@ -28,6 +28,56 @@ constexpr int kPanelHalfWidth = 80;
 constexpr int kPanelTop = 30;
 constexpr int kPanelBottom = 87;
 constexpr float kPanelSwitchPx = 15; // the panel changes sides this far past the middle
+constexpr int kPanelTextWidth = kPanelHalfWidth * 2 - 12; // room for a line of text in the panel
+
+// Splits text into at most two lines that are each at most maxWidth wide. Text that does not fit in
+// two lines ends in "..".
+void wrapTwoLines(LGFX_Sprite& gfx, const char* text, int maxWidth, char* line1, char* line2,
+                  size_t size) {
+    strlcpy(line1, text, size);
+    line2[0] = '\0';
+    if (gfx.textWidth(line1) <= maxWidth) {
+        return;
+    }
+    // The longest start of the text that fits, then back to the last break in it
+    size_t fit = strlen(line1);
+    while (fit > 1 && gfx.textWidth(line1) > maxWidth) {
+        line1[--fit] = '\0';
+    }
+    // Break at a space so model names stay whole, else after a '-' or '/', else where it is full
+    size_t cut = fit;
+    while (cut > 0 && text[cut] != ' ' && text[cut - 1] != ' ') {
+        --cut;
+    }
+    if (cut == 0) {
+        cut = fit;
+        while (cut > 0 && text[cut - 1] != '-' && text[cut - 1] != '/') {
+            --cut;
+        }
+    }
+    if (cut == 0) {
+        cut = fit;
+    }
+    line1[cut] = '\0';
+    while (cut > 0 && line1[cut - 1] == ' ') {
+        line1[--cut] = '\0';
+    }
+    const char* rest = text + cut;
+    while (*rest == ' ') {
+        ++rest;
+    }
+    strlcpy(line2, rest, size);
+    if (gfx.textWidth(line2) > maxWidth) {
+        size_t len = strlen(line2);
+        while (len > 0 && gfx.textWidth(line2) + gfx.textWidth("..") > maxWidth) {
+            line2[--len] = '\0';
+        }
+        while (len > 0 && line2[len - 1] == ' ') {
+            line2[--len] = '\0';
+        }
+        strlcat(line2, "..", size);
+    }
+}
 
 uint16_t hsv(float hueDeg, float s, float v) {
     const float c = v * s;
@@ -353,14 +403,27 @@ void Radar::drawPanelText(LGFX_Sprite& gfx, Vec2 origin, const AircraftFix& fix,
     const uint16_t color = altitudeColor(fix);
 
     const char* name = fix.hasCallsign() ? fix.callsign : (fix.type[0] != '\0' ? fix.type : "?");
+    // A long type description takes two lines; the other lines then move closer together.
+    gfx.setFont(&fonts::Font0);
+    char desc1[sizeof(fix.desc)];
+    char desc2[sizeof(fix.desc)];
+    wrapTwoLines(gfx, fix.desc[0] != '\0' ? fix.desc : fix.type, kPanelTextWidth, desc1, desc2,
+                 sizeof(desc1));
+    const bool wrapped = desc2[0] != '\0';
+
     gfx.setTextDatum(middle_center);
     gfx.setFont(&fonts::Font2);
     gfx.setTextColor(fix.military ? palette::kMilitary : color);
-    gfx.drawString(name, centreX, top + 10);
+    gfx.drawString(name, centreX, top + (wrapped ? 9 : 10));
 
     gfx.setFont(&fonts::Font0);
     gfx.setTextColor(palette::kPanelText);
-    gfx.drawString(fix.desc[0] != '\0' ? fix.desc : fix.type, centreX, top + 24);
+    if (wrapped) {
+        gfx.drawString(desc1, centreX, top + 21);
+        gfx.drawString(desc2, centreX, top + 21 + kLineHeight);
+    } else {
+        gfx.drawString(desc1, centreX, top + 24);
+    }
 
     // Altitude, then an arrow when climbing or descending, then the ground speed
     char altitude[16];
@@ -382,7 +445,7 @@ void Radar::drawPanelText(LGFX_Sprite& gfx, Vec2 origin, const AircraftFix& fix,
     constexpr int kArrowGap = 14; // room for the arrow between the two values
     const int altitudeWidth = gfx.textWidth(altitude);
     const int left = centreX - (altitudeWidth + kArrowGap + gfx.textWidth(speed)) / 2;
-    const int rowY = top + 35;
+    const int rowY = top + (wrapped ? 40 : 35);
     gfx.setTextDatum(middle_left);
     gfx.setTextColor(color);
     gfx.drawString(altitude, left, rowY);
@@ -398,6 +461,6 @@ void Radar::drawPanelText(LGFX_Sprite& gfx, Vec2 origin, const AircraftFix& fix,
     if (view.route[0] != '\0') {
         gfx.setTextDatum(middle_center);
         gfx.setTextColor(palette::kScopeText);
-        gfx.drawString(view.route, centreX, top + 47);
+        gfx.drawString(view.route, centreX, top + (wrapped ? 50 : 47));
     }
 }
