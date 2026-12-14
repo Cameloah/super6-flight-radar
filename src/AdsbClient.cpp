@@ -8,6 +8,7 @@
 #include <ProjectUtils.h>
 
 #include <algorithm>
+#include <new>
 
 using Lock = std::lock_guard<std::mutex>;
 
@@ -254,7 +255,14 @@ void AdsbClient::lookUpPendingRoute() {
         return;
     }
     Route route;
-    const RouteState result = fetchRoute(callsign, route); // without the lock: takes a while
+    RouteState result = RouteState::Failed;
+    {
+        const Lock request(requestMutex_);
+        if (paused_) {
+            return;
+        }
+        result = fetchRoute(callsign, route); // without the data lock: takes a while
+    }
     const Lock lock(mutex_);
     for (RouteEntry& entry : routes_) {
         if (entry.state == RouteState::Pending && strcmp(entry.callsign, callsign) == 0) {
@@ -302,6 +310,15 @@ AdsbClient::RouteState AdsbClient::fetchRoute(const char* callsign, Route& out) 
     return out.from[0] != '\0' || out.to[0] != '\0' ? RouteState::Found : RouteState::None;
 }
 
+void AdsbClient::pause() {
+    paused_ = true;
+    const Lock request(requestMutex_); // the task checks paused_ before each request
+}
+
+void AdsbClient::resume() {
+    paused_ = false;
+}
+
 void AdsbClient::taskMain(void* self) {
     static_cast<AdsbClient*>(self)->run();
 }
@@ -329,7 +346,23 @@ void AdsbClient::run() {
         const uint32_t started = millis();
         TrafficSnapshot snapshot;
         char error[kStatusSize] = {};
-        if (!fetch(centre, radiusKm, snapshot, error, sizeof(error))) {
+        bool fetched = false;
+        {
+            const Lock request(requestMutex_);
+            if (paused_) {
+                setStatus("paused");
+                vTaskDelay(pdMS_TO_TICKS(kIdleCheckMs));
+                continue;
+            }
+            try {
+                fetched = fetch(centre, radiusKm, snapshot, error, sizeof(error));
+            } catch (const std::bad_alloc&) {
+                // Not enough memory left for the response: try again later instead of aborting
+                snapshot.aircraft = {};
+                strlcpy(error, "out of memory", sizeof(error));
+            }
+        }
+        if (!fetched) {
             reportError(error);
             wait(kErrorBackoffMs);
             continue;

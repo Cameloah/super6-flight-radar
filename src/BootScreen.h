@@ -7,3 +7,7 @@
 // the panel; it changes only twice, so there is nothing to flicker.
 void drawBootScreen(lgfx::LGFX_Device& lcd, const char* version, const char* status,
                     const char* detail, uint16_t statusColor);
+
+// Progress bar under the status line, for a firmware update (the status says which version).
+// Fills only the part that is new since the last call, so it can be called for every percent.
+void drawProgressBar(lgfx::LGFX_Device& lcd, int percent);
