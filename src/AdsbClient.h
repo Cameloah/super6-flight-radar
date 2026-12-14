@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 
+#include <atomic>
 #include <mutex>
 
 #include "Aircraft.h"
@@ -42,6 +43,12 @@ class AdsbClient {
     // error) is tried again after a while.
     bool route(const char* callsign, Route& out);
 
+    // Stops and resumes the requests, e.g. for a firmware update, which needs the memory of a
+    // second HTTPS connection. Pausing waits for a running request to finish (a few seconds at
+    // most); none starts until resumed.
+    void pause();
+    void resume();
+
   private:
     enum class RouteState : uint8_t { Empty, Pending, Found, None, Failed };
     struct RouteEntry {
@@ -64,6 +71,8 @@ class AdsbClient {
 
     pu::RamLog* log_ = nullptr;
     char lastError_[kStatusSize] = {}; // used by the task only: logs each new error once
+    std::atomic<bool> paused_{false};
+    std::mutex requestMutex_; // held by the task during each request; pause() waits for it
 
     mutable std::mutex mutex_; // guards everything below
     geo::LatLon centre_;

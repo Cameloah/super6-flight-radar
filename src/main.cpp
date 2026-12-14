@@ -46,6 +46,7 @@ Button button;
 ViewController view;
 
 uint32_t bootScreenUntil = 0;
+bool updateFailed = false; // an automatic update at boot failed: its message stays on screen
 float framesPerSecond = 0; // measured over the last second
 String locationStatus = "not set";
 
@@ -194,6 +195,29 @@ void showConnectionOnBootScreen() {
     }
 }
 
+// A firmware update from GitHub: at boot (automatic updates) or started on the update page. The
+// device restarts once it is installed; if it fails, the start screen or radar comes back.
+void showUpdate(pu::UpdateState state, const String& tag, int percent) {
+    if (state == pu::UpdateState::Installing) {
+        if (percent == 0) {
+            adsb.pause(); // not enough memory for its HTTPS connection next to the download
+            const String status = "Updating to " + tag;
+            drawBootScreen(lcd, kFirmwareVersionText, status.c_str(), "", palette::kStatusBusy);
+        }
+        drawProgressBar(lcd, percent);
+    } else if (state == pu::UpdateState::Installed) {
+        const String status = tag + " installed";
+        drawBootScreen(lcd, kFirmwareVersionText, status.c_str(), "Restarting...",
+                       palette::kStatusOk);
+    } else if (state == pu::UpdateState::Failed) {
+        drawBootScreen(lcd, kFirmwareVersionText, "Update failed", "details in the web log",
+                       palette::kStatusWarning);
+        adsb.resume();
+        updateFailed = true;
+        bootScreenUntil = millis() + kBootScreenMs; // the radar waits as after a start
+    }
+}
+
 // The Super Mini's tiny chip antenna and LDO can't handle full TX power: WiFi neither connects nor
 // shows its access point. Lowered every time the radio starts.
 void limitWifiTxPower() {
@@ -222,8 +246,11 @@ void setup() {
     config.deviceName = "Super6";
     config.firmwareVersion = kVersion;
     config.githubRepo = "Cameloah/super6-flight-radar";
+    config.onUpdateProgress = showUpdate;
     ProjectUtils.begin(config); // waits while WiFi connects
-    showConnectionOnBootScreen();
+    if (!updateFailed) {
+        showConnectionOnBootScreen();
+    }
     bootScreenUntil = millis() + kBootScreenMs;
 
     settings.begin(ProjectUtils.log());

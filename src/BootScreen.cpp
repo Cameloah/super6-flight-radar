@@ -1,5 +1,7 @@
 #include "BootScreen.h"
 
+#include <algorithm>
+
 #include "Palette.h"
 
 void drawBootScreen(lgfx::LGFX_Device& lcd, const char* version, const char* status,
@@ -25,5 +27,17 @@ void drawBootScreen(lgfx::LGFX_Device& lcd, const char* version, const char* sta
     lcd.setFont(&fonts::Font0);
     lcd.setTextColor(palette::kDetail);
     lcd.drawString(detail, centre, 184);
+    lcd.endWrite();
+}
+
+void drawProgressBar(lgfx::LGFX_Device& lcd, int percent) {
+    constexpr int kWidth = 100;
+    constexpr int kHeight = 8;
+    constexpr int kTop = 180;
+    const int left = lcd.width() / 2 - kWidth / 2;
+    const int filled = (kWidth - 4) * std::clamp(percent, 0, 100) / 100;
+    lcd.startWrite();
+    lcd.drawRect(left, kTop, kWidth, kHeight, palette::kRing);
+    lcd.fillRect(left + 2, kTop + 2, filled, kHeight - 4, palette::kStatusOk);
     lcd.endWrite();
 }
