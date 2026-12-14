@@ -11,7 +11,7 @@ struct AircraftFix {
     uint32_t icao = 0; // 24-bit ICAO address; bit 31 set for non-ICAO (TIS-B) addresses
     char callsign[9] = {};
     char type[5] = {};  // ICAO type designator, e.g. "A320"
-    char desc[28] = {}; // type in words, e.g. "AIRBUS A-320" (from the aircraft database)
+    char desc[48] = {}; // type in words, e.g. "AIRBUS A-320" (from the aircraft database)
     geo::LatLon position;
     int32_t altFt = 0; // barometric altitude, valid if hasAlt
     bool hasAlt = false;
