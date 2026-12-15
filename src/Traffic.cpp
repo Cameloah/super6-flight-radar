@@ -1,6 +1,7 @@
 #include "Traffic.h"
 
 #include <algorithm>
+#include <new>
 
 namespace {
 
@@ -99,6 +100,7 @@ int Traffic::path(const Track& track, uint32_t nowMs, uint32_t windowMs, PathPoi
 
 void Traffic::merge(const TrafficSnapshot& snapshot) {
     const uint32_t now = snapshot.receivedAtMs;
+    bool full = tracks_.size() >= kMaxTracks; // no room for new aircraft in this snapshot
     for (const AircraftFix& fix : snapshot.aircraft) {
         if (fix.seenPosS > kMaxPositionAgeS) {
             continue;
@@ -107,11 +109,20 @@ void Traffic::merge(const TrafficSnapshot& snapshot) {
         auto it = std::find_if(tracks_.begin(), tracks_.end(),
                                [&](const Track& track) { return track.fix.icao == fix.icao; });
         if (it == tracks_.end()) {
-            Track track;
-            track.fix = fix;
-            track.fixAtMs = fixAt;
-            track.lastSeenMs = now;
-            tracks_.push_back(track);
+            if (full) {
+                continue;
+            }
+            try {
+                Track& track = tracks_.emplace_back();
+                track.fix = fix;
+                track.fixAtMs = fixAt;
+                track.lastSeenMs = now;
+                full = tracks_.size() >= kMaxTracks;
+            } catch (const std::bad_alloc&) {
+                // Out of memory (the list is unchanged): no new aircraft until the next snapshot,
+                // which may find some again
+                full = true;
+            }
             continue;
         }
 
@@ -131,8 +142,5 @@ void Traffic::merge(const TrafficSnapshot& snapshot) {
         }
     }
 
-    tracks_.erase(
-        std::remove_if(tracks_.begin(), tracks_.end(),
-                       [now](const Track& track) { return now - track.lastSeenMs > kDropAfterMs; }),
-        tracks_.end());
+    tracks_.remove_if([now](const Track& track) { return now - track.lastSeenMs > kDropAfterMs; });
 }

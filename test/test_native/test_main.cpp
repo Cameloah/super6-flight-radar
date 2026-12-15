@@ -185,6 +185,33 @@ void test_traffic_drops_aircraft_missing_from_snapshots() {
     TEST_ASSERT_NULL(traffic.find(1));
 }
 
+// New aircraft wait until there is room.
+void test_traffic_tracks_at_most_kMaxTracks_aircraft() {
+    Traffic traffic;
+    TrafficSnapshot many;
+    many.receivedAtMs = 10000;
+    for (uint32_t icao = 1; icao <= Traffic::kMaxTracks + 5; ++icao) {
+        many.aircraft.push_back(eastbound(icao, kHome));
+    }
+    traffic.merge(many);
+    TEST_ASSERT_EQUAL(Traffic::kMaxTracks, traffic.tracks().size());
+    TEST_ASSERT_NULL(traffic.find(Traffic::kMaxTracks + 1));
+
+    // 1-10 go missing: at first they still fill the list, then they are dropped
+    TrafficSnapshot rest;
+    for (uint32_t icao = 11; icao <= Traffic::kMaxTracks + 5; ++icao) {
+        rest.aircraft.push_back(eastbound(icao, kHome));
+    }
+    rest.receivedAtMs = 31000;
+    traffic.merge(rest);
+    TEST_ASSERT_NULL(traffic.find(Traffic::kMaxTracks + 1));
+    TEST_ASSERT_EQUAL(Traffic::kMaxTracks - 10, traffic.tracks().size());
+    rest.receivedAtMs = 36000;
+    traffic.merge(rest);
+    TEST_ASSERT_NOT_NULL(traffic.find(Traffic::kMaxTracks + 5));
+    TEST_ASSERT_EQUAL(Traffic::kMaxTracks - 5, traffic.tracks().size());
+}
+
 // An aircraft flying east at 360 kt (0.1852 km/s), reported every 7 s: fix i at 10 s + 7 s * i.
 constexpr double kKmPerSecond = 0.1852;
 constexpr uint32_t kFixEveryMs = 7000;
@@ -364,6 +391,7 @@ int main() {
     RUN_TEST(test_traffic_does_not_move_aircraft_on_the_ground);
     RUN_TEST(test_traffic_blends_a_correction_smoothly);
     RUN_TEST(test_traffic_drops_aircraft_missing_from_snapshots);
+    RUN_TEST(test_traffic_tracks_at_most_kMaxTracks_aircraft);
     RUN_TEST(test_traffic_trail_points_are_spread_over_time);
     RUN_TEST(test_traffic_path_ends_exactly_at_the_window);
     RUN_TEST(test_traffic_path_is_shorter_while_the_history_is);
