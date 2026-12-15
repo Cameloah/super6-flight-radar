@@ -1,6 +1,6 @@
 #pragma once
 
-#include <vector>
+#include <list>
 
 #include "Aircraft.h"
 
@@ -28,6 +28,9 @@ class Traffic {
     };
     static constexpr int kMaxPathPoints = kTrailLength + 2;
 
+    // Most aircraft tracked at once.
+    static constexpr size_t kMaxTracks = 80;
+
     struct Track {
         AircraftFix fix;
         uint32_t fixAtMs = 0;    // millis() at which fix.position was the true position
@@ -39,6 +42,8 @@ class Traffic {
         int trailCount = 0;
     };
 
+    // Adds the snapshot's aircraft and drops those missing for a while. New aircraft are left out
+    // while kMaxTracks are tracked (until missing ones are dropped), or when memory runs out.
     void merge(const TrafficSnapshot& snapshot);
     void clear() { tracks_.clear(); }
 
@@ -50,12 +55,15 @@ class Traffic {
     // oldest one known if the history is shorter. Writes up to kMaxPathPoints; returns how many.
     int path(const Track& track, uint32_t nowMs, uint32_t windowMs, PathPoint* out) const;
 
-    const std::vector<Track>& tracks() const { return tracks_; }
+    const std::list<Track>& tracks() const { return tracks_; }
     const Track* find(uint32_t icao) const;
 
   private:
     static geo::LatLon predict(const Track& track, uint32_t nowMs);
     static void extendTrail(Track& track, geo::LatLon previousFix, uint32_t previousFixAtMs);
 
-    std::vector<Track> tracks_;
+    // A list, so each track (about 500 bytes) is a block of its own: a vector of them needs one
+    // block for all, tens of KB, which the heap often no longer has in one piece while an HTTPS
+    // request runs on the other core.
+    std::list<Track> tracks_;
 };
