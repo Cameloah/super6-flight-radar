@@ -63,25 +63,83 @@ int get(HTTPClient& http, WiFiClientSecure& client, const String& url) {
     return http.GET();
 }
 
-// Skips whitespace and commas and returns the next character without consuming it.
-// Returns -1 at the end of the data or after a timeout.
-int skipSeparators(WiFiClient& stream, uint32_t timeoutMs = 5000) {
-    const uint32_t started = millis();
-    while (millis() - started < timeoutMs) {
-        const int c = stream.peek();
-        if (c == -1) {
-            if (stream.connected() == 0 && stream.available() <= 0) {
-                return -1;
+// Reads a response body, a block at a time, for ArduinoJson (which takes any class with read()
+// and readBytes()). Waits up to kHttpTimeoutMs for more data, sleeping meanwhile. Not Stream's
+// timed reads: their timeout stays at 1 s (WiFiClientSecure has a _timeout of its own that hides
+// Stream's, so HTTPClient::setTimeout() never reaches it), too short for a weak WiFi link, and
+// they spin while waiting, which for longer starves the idle task and trips the watchdog.
+class ResponseReader {
+  public:
+    explicit ResponseReader(WiFiClient& stream) : stream_(stream) {}
+
+    // Next byte, or -1 at the end of the data or after a timeout.
+    int peek() { return fill() ? buffer_[pos_] : -1; }
+    int read() { return fill() ? buffer_[pos_++] : -1; }
+
+    size_t readBytes(char* out, size_t size) {
+        size_t count = 0;
+        while (count < size && fill()) {
+            const size_t chunk = std::min(size - count, len_ - pos_);
+            memcpy(out + count, buffer_ + pos_, chunk);
+            pos_ += chunk;
+            count += chunk;
+        }
+        return count;
+    }
+
+    // Reads up to and including `target`. False if the data ends first. Restarts the match on a
+    // mismatch, which is right for targets whose start does not repeat inside them.
+    bool find(const char* target) {
+        const size_t length = strlen(target);
+        size_t matched = 0;
+        for (int c = read(); c != -1; c = read()) {
+            if (c == target[matched]) {
+                if (++matched == length) {
+                    return true;
+                }
+            } else {
+                matched = c == target[0] ? 1 : 0;
             }
-            delay(1);
-        } else if (c == ',' || isspace(c) != 0) {
-            stream.read();
-        } else {
-            return c;
+        }
+        return false;
+    }
+
+    // Skips whitespace and commas and returns the next byte without consuming it, or -1.
+    int skipSeparators() {
+        int c = peek();
+        while (c == ',' || (c != -1 && isspace(c) != 0)) {
+            ++pos_;
+            c = peek();
+        }
+        return c;
+    }
+
+  private:
+    // True if there is a byte to read.
+    bool fill() {
+        if (pos_ < len_) {
+            return true;
+        }
+        const uint32_t started = millis();
+        for (;;) {
+            const int got = stream_.read(buffer_, sizeof(buffer_));
+            if (got > 0) {
+                pos_ = 0;
+                len_ = static_cast<size_t>(got);
+                return true;
+            }
+            if (stream_.connected() == 0 || millis() - started >= kHttpTimeoutMs) {
+                return false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(5));
         }
     }
-    return -1;
-}
+
+    WiFiClient& stream_;
+    uint8_t buffer_[512] = {};
+    size_t pos_ = 0;
+    size_t len_ = 0;
+};
 
 // Fields kept from each aircraft object of the adsb.fi response.
 JsonDocument aircraftFilter() {
@@ -291,9 +349,10 @@ AdsbClient::RouteState AdsbClient::fetchRoute(const char* callsign, Route& out) 
         routeFilter[end]["icao_code"] = true;
         routeFilter[end]["municipality"] = true;
     }
+    ResponseReader body(http.getStream());
     JsonDocument doc;
     const DeserializationError error =
-        deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+        deserializeJson(doc, body, DeserializationOption::Filter(filter));
     http.end();
     const JsonObject origin = doc["response"]["flightroute"]["origin"];
     const JsonObject destination = doc["response"]["flightroute"]["destination"];
@@ -408,8 +467,8 @@ bool AdsbClient::fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out,
     // The response is {"ac":[{...},{...}],...}. Each aircraft object is parsed on its own,
     // straight from the stream and keeping only the fields used, so memory use does not grow
     // with the number of aircraft.
-    WiFiClient& stream = http.getStream();
-    if (!stream.find("\"ac\":[")) {
+    ResponseReader body(http.getStream());
+    if (!body.find("\"ac\":[")) {
         http.end();
         strlcpy(error, "no aircraft list", errorSize);
         return false;
@@ -418,12 +477,12 @@ bool AdsbClient::fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out,
     NearestAircraft nearest(out.aircraft);
     JsonDocument ac;
     for (;;) {
-        const int next = skipSeparators(stream);
+        const int next = body.skipSeparators();
         if (next == ']' || next == -1) {
             break; // end of the list (or of the data)
         }
         const DeserializationError parseError =
-            deserializeJson(ac, stream, DeserializationOption::Filter(filter));
+            deserializeJson(ac, body, DeserializationOption::Filter(filter));
         if (parseError) {
             http.end();
             snprintf(error, errorSize, "JSON %s", parseError.c_str());
