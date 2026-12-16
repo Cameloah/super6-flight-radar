@@ -28,9 +28,13 @@
 namespace {
 
 constexpr pu::Semver kVersion{kFirmwareMajor, kFirmwareMinor, kFirmwarePatch};
-constexpr uint32_t kFrameMs = 33;         // about 30 frames per second
-constexpr uint32_t kMaxSleepMs = 5;       // between frames; keeps the button responsive
-constexpr uint32_t kBootScreenMs = 4000;  // how long the start screen stays
+constexpr uint32_t kFrameMs = 33;        // about 30 frames per second
+constexpr uint32_t kMaxSleepMs = 5;      // between frames; keeps the button responsive
+constexpr uint32_t kBootScreenMs = 4000; // how long the start screen stays
+// After power is plugged in, the LCD needs longer than the ESP32 to come up: initialised too
+// early, it ignores the commands and stays black. A press of the reset button does not cut the
+// LCD's power, so only a power-on start waits.
+constexpr uint32_t kLcdPowerUpMs = 500;
 constexpr float kFetchRangeFactor = 1.6F; // data radius / shown range, for the dots on the rim
 constexpr float kRequeryKm = 3;           // the data area follows the centre in steps this big
 
@@ -234,6 +238,9 @@ void setup() {
     Serial.begin(115200);
     pinMode(pins::kButton, INPUT_PULLUP);
 
+    if (esp_reset_reason() == ESP_RST_POWERON) {
+        delay(kLcdPowerUpMs);
+    }
     // Allocate the 57 KB band buffer first, while internal RAM is still in one piece.
     lcd.init();
     band.setColorDepth(16);
