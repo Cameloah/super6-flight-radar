@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <new>
 
+#include "Traffic.h"
+
 using Lock = std::lock_guard<std::mutex>;
 
 // Root certificates trusted for HTTPS: data/cert/x509_crt_bundle.bin, built into the firmware
@@ -24,7 +26,7 @@ constexpr uint32_t kErrorBackoffMs = 15000;
 constexpr uint32_t kIdleCheckMs = 1000;   // while there is no WiFi or no location
 constexpr uint32_t kRouteRetryMs = 60000; // after a failed route lookup
 constexpr uint16_t kHttpTimeoutMs = 8000;
-constexpr size_t kMaxAircraft = 80;
+constexpr size_t kMaxAircraft = Traffic::kMaxTracks;
 constexpr float kMaxRadiusNm = 250.0F; // adsb.fi limit
 constexpr const char* kUserAgent = "Super6-FlightRadar";
 
@@ -369,6 +371,11 @@ AdsbClient::RouteState AdsbClient::fetchRoute(const char* callsign, Route& out) 
     return out.from[0] != '\0' || out.to[0] != '\0' ? RouteState::Found : RouteState::None;
 }
 
+uint32_t AdsbClient::unansweredForMs(uint32_t nowMs) const {
+    const uint32_t since = unansweredSinceMs_;
+    return since == 0 || static_cast<int32_t>(nowMs - since) < 0 ? 0 : nowMs - since;
+}
+
 void AdsbClient::pause() {
     paused_ = true;
     const Lock request(requestMutex_); // the task checks paused_ before each request
@@ -392,11 +399,13 @@ void AdsbClient::run() {
             radiusKm = radiusKm_;
         }
         if (!WiFi.isConnected()) {
+            unansweredSinceMs_ = 0;
             setStatus("waiting for WiFi");
             vTaskDelay(pdMS_TO_TICKS(kIdleCheckMs));
             continue;
         }
         if (centre.lat == 0 && centre.lon == 0) {
+            unansweredSinceMs_ = 0;
             setStatus("location not set");
             vTaskDelay(pdMS_TO_TICKS(kIdleCheckMs));
             continue;
@@ -409,9 +418,13 @@ void AdsbClient::run() {
         {
             const Lock request(requestMutex_);
             if (paused_) {
+                unansweredSinceMs_ = 0;
                 setStatus("paused");
                 vTaskDelay(pdMS_TO_TICKS(kIdleCheckMs));
                 continue;
+            }
+            if (unansweredSinceMs_ == 0) {
+                unansweredSinceMs_ = started | 1U; // never 0
             }
             try {
                 fetched = fetch(centre, radiusKm, snapshot, error, sizeof(error));
@@ -451,6 +464,10 @@ bool AdsbClient::fetch(geo::LatLon centre, float radiusKm, TrafficSnapshot& out,
     WiFiClientSecure client;
     HTTPClient http;
     const int code = get(http, client, url);
+    if (code > 0) { // any HTTP status: the network works
+        unansweredSinceMs_ = 0;
+        lastAnswerMs_ = millis() | 1U;
+    }
     if (code != HTTP_CODE_OK) {
         if (code == HTTPC_ERROR_CONNECTION_REFUSED) {
             // also what a rejected server certificate looks like

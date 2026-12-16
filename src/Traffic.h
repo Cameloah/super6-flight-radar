@@ -14,12 +14,17 @@ class Traffic {
     static constexpr int kTrailLength = 30;
     static constexpr uint32_t kTrailSpacingMs = 24000;
 
-    // A past position. Float is accurate to a few cm here and halves the memory.
+    // A past position, in 6 bytes: every aircraft keeps kTrailLength of them. Steps from the
+    // track's trail origin: kTrailStepDeg in latitude and longitude, kTrailTickMs in time. The
+    // range of +-32767 steps reaches 364 km north-south, 250 km east-west at 47 degrees latitude
+    // and 54 minutes, more than a trail spans; points that no longer fit are dropped.
     struct TrailPoint {
-        float lat = 0;
-        float lon = 0;
-        uint32_t atMs = 0; // millis() when the aircraft was there
+        int16_t lat = 0;
+        int16_t lon = 0;
+        int16_t ticks = 0;
     };
+    static constexpr double kTrailStepDeg = 1e-4; // 11 m north-south: 0.6 px at the 2 km range
+    static constexpr uint32_t kTrailTickMs = 100;
 
     // A point on the path behind an aircraft, see path().
     struct PathPoint {
@@ -29,7 +34,7 @@ class Traffic {
     static constexpr int kMaxPathPoints = kTrailLength + 2;
 
     // Most aircraft tracked at once.
-    static constexpr size_t kMaxTracks = 80;
+    static constexpr size_t kMaxTracks = 50;
 
     struct Track {
         AircraftFix fix;
@@ -40,7 +45,13 @@ class Traffic {
         uint32_t correctionAtMs = 0;
         TrailPoint trail[kTrailLength] = {}; // past positions, oldest first
         int trailCount = 0;
+        geo::LatLon trailOrigin; // the trail points are relative to this position and time
+        uint32_t trailOriginMs = 0;
     };
+
+    // Where and when a trail point of `track` was.
+    static geo::LatLon trailPosition(const Track& track, const TrailPoint& point);
+    static uint32_t trailTimeMs(const Track& track, const TrailPoint& point);
 
     // Adds the snapshot's aircraft and drops those missing for a while. New aircraft are left out
     // while kMaxTracks are tracked (until missing ones are dropped), or when memory runs out.
@@ -61,6 +72,7 @@ class Traffic {
   private:
     static geo::LatLon predict(const Track& track, uint32_t nowMs);
     static void extendTrail(Track& track, geo::LatLon previousFix, uint32_t previousFixAtMs);
+    static void moveTrailOrigin(Track& track, int32_t lat, int32_t lon, int32_t ticks);
 
     // A list, so each track (about 500 bytes) is a block of its own: a vector of them needs one
     // block for all, tens of KB, which the heap often no longer has in one piece while an HTTPS

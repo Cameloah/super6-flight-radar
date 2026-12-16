@@ -1,6 +1,8 @@
 #include "Traffic.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <new>
 
 namespace {
@@ -9,6 +11,10 @@ constexpr uint32_t kMaxPredictMs = 30000; // stop extrapolating stale positions
 constexpr uint32_t kDropAfterMs = 20000;  // forget aircraft missing from snapshots
 constexpr float kMaxPositionAgeS = 30.0F; // ignore positions older than this
 constexpr uint32_t kCorrectionMs = 1500;  // time to blend into a new position
+
+bool fitsInt16(int32_t value) {
+    return value >= INT16_MIN && value <= INT16_MAX;
+}
 
 } // namespace
 
@@ -38,14 +44,62 @@ const Traffic::Track* Traffic::find(uint32_t icao) const {
     return it != tracks_.end() ? &*it : nullptr;
 }
 
+geo::LatLon Traffic::trailPosition(const Track& track, const TrailPoint& point) {
+    return {track.trailOrigin.lat + point.lat * kTrailStepDeg,
+            track.trailOrigin.lon + point.lon * kTrailStepDeg};
+}
+
+uint32_t Traffic::trailTimeMs(const Track& track, const TrailPoint& point) {
+    return track.trailOriginMs +
+           static_cast<uint32_t>(point.ticks * static_cast<int32_t>(kTrailTickMs));
+}
+
+// Moves the trail origin by whole steps, so the points keep their exact positions and times, and
+// drops the points that no longer fit.
+void Traffic::moveTrailOrigin(Track& track, int32_t lat, int32_t lon, int32_t ticks) {
+    track.trailOrigin.lat += lat * kTrailStepDeg;
+    track.trailOrigin.lon = geo::wrapLon(track.trailOrigin.lon + lon * kTrailStepDeg);
+    track.trailOriginMs += static_cast<uint32_t>(ticks * static_cast<int32_t>(kTrailTickMs));
+    int kept = 0;
+    for (int i = 0; i < track.trailCount; ++i) {
+        const TrailPoint& point = track.trail[i];
+        const int32_t newLat = point.lat - lat;
+        const int32_t newLon = point.lon - lon;
+        const int32_t newTicks = point.ticks - ticks;
+        if (fitsInt16(newLat) && fitsInt16(newLon) && fitsInt16(newTicks)) {
+            track.trail[kept++] = {static_cast<int16_t>(newLat), static_cast<int16_t>(newLon),
+                                   static_cast<int16_t>(newTicks)};
+        }
+    }
+    track.trailCount = kept;
+}
+
 // Remembers the previous fix. It replaces the newest stored point while that one is still closer
 // than kTrailSpacingMs to the one before, so the points stay spread out over time but the newest
 // is always recent.
 void Traffic::extendTrail(Track& track, geo::LatLon previousFix, uint32_t previousFixAtMs) {
-    const TrailPoint point{static_cast<float>(previousFix.lat), static_cast<float>(previousFix.lon),
-                           previousFixAtMs};
+    if (track.trailCount == 0) {
+        track.trailOrigin = previousFix;
+        track.trailOriginMs = previousFixAtMs;
+    }
+    int32_t lat =
+        static_cast<int32_t>(lround((previousFix.lat - track.trailOrigin.lat) / kTrailStepDeg));
+    int32_t lon = static_cast<int32_t>(
+        lround(geo::wrapLon(previousFix.lon - track.trailOrigin.lon) / kTrailStepDeg));
+    int32_t ticks =
+        static_cast<int32_t>(lround(static_cast<int32_t>(previousFixAtMs - track.trailOriginMs) /
+                                    static_cast<double>(kTrailTickMs)));
+    if (!fitsInt16(lat) || !fitsInt16(lon) || !fitsInt16(ticks)) {
+        moveTrailOrigin(track, lat, lon, ticks); // the new point becomes the origin
+        lat = lon = ticks = 0;
+    }
+    const TrailPoint point{static_cast<int16_t>(lat), static_cast<int16_t>(lon),
+                           static_cast<int16_t>(ticks)};
+
     const int count = track.trailCount;
-    if (count >= 2 && track.trail[count - 1].atMs - track.trail[count - 2].atMs < kTrailSpacingMs) {
+    if (count >= 2 &&
+        trailTimeMs(track, track.trail[count - 1]) - trailTimeMs(track, track.trail[count - 2]) <
+            kTrailSpacingMs) {
         track.trail[count - 1] = point;
         return;
     }
@@ -71,7 +125,7 @@ int Traffic::path(const Track& track, uint32_t nowMs, uint32_t windowMs, PathPoi
     corners[cornerCount++] = {track.fix.position, track.fixAtMs};
     for (int i = track.trailCount - 1; i >= 0; --i) {
         const TrailPoint& point = track.trail[i];
-        corners[cornerCount++] = {{point.lat, point.lon}, point.atMs};
+        corners[cornerCount++] = {trailPosition(track, point), trailTimeMs(track, point)};
     }
 
     const auto ageMs = [nowMs](uint32_t atMs) {
