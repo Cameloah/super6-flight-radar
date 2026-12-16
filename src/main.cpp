@@ -241,10 +241,12 @@ void setup() {
     if (esp_reset_reason() == ESP_RST_POWERON) {
         delay(kLcdPowerUpMs);
     }
-    // Allocate the 57 KB band buffer first, while internal RAM is still in one piece.
+    // Allocate the 57 KB band buffer and the aircraft list first, while internal RAM is still in
+    // one piece.
     lcd.init();
     band.setColorDepth(16);
     band.createSprite(lcd.width(), lcd.height() / 2);
+    radar.begin();
 
     lcd.setBrightness(150);
     drawBootScreen(lcd, kFirmwareVersionText, "Connecting to WiFi...", "", palette::kStatusBusy);
