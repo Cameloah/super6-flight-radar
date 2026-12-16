@@ -35,8 +35,10 @@ constexpr uint32_t kBootScreenMs = 4000; // how long the start screen stays
 // early, it ignores the commands and stays black. A press of the reset button does not cut the
 // LCD's power, so only a power-on start waits.
 constexpr uint32_t kLcdPowerUpMs = 500;
-constexpr float kFetchRangeFactor = 1.6F; // data radius / shown range, for the dots on the rim
-constexpr float kRequeryKm = 3;           // the data area follows the centre in steps this big
+constexpr float kStartBrightnessPercent = 75; // until the settings are loaded
+constexpr float kFadePercentPerMs = 0.4F;     // brightness changes fade: 0 to 100 % in 250 ms
+constexpr float kFetchRangeFactor = 1.6F;     // data radius / shown range, for the dots on the rim
+constexpr float kRequeryKm = 3;               // the data area follows the centre in steps this big
 
 pu::Config config;
 RadarSettings settings;
@@ -100,7 +102,6 @@ void updateQuery(geo::LatLon centre) {
 // Reacts to changed settings: a new home clears the traffic and the selection.
 void applySettings() {
     static geo::LatLon lastHome{NAN, NAN};
-    static int lastBrightness = -1;
 
     const geo::LatLon home = settings.home();
     if (home.lat != lastHome.lat || home.lon != lastHome.lon) {
@@ -108,10 +109,33 @@ void applySettings() {
         traffic.clear();
         view.reset();
     }
-    const int brightness = settings.brightnessPercent();
-    if (brightness != lastBrightness) {
-        lastBrightness = brightness;
-        lcd.setBrightness(static_cast<uint8_t>(map(brightness, 0, 100, 0, 255)));
+}
+
+// Backlight PWM level for a brightness in percent. Squared: the eye sees light roughly as its
+// square root, so equal steps of the slider look like equal steps of brightness.
+uint8_t backlightLevel(float percent) {
+    if (percent <= 0) {
+        return 0;
+    }
+    const float fraction = std::min(percent, 100.0F) / 100.0F;
+    return static_cast<uint8_t>(std::max(1L, lroundf(fraction * fraction * 255)));
+}
+
+// Fades the backlight towards the set brightness. The settings page sends new values in steps
+// while the slider is dragged; this smooths them out.
+void fadeBacklight(uint32_t nowMs) {
+    static float shown = kStartBrightnessPercent;
+    static uint32_t lastMs = nowMs;
+    static uint8_t lastLevel = backlightLevel(kStartBrightnessPercent);
+
+    const auto target = static_cast<float>(settings.brightnessPercent());
+    const float maxStep = static_cast<float>(nowMs - lastMs) * kFadePercentPerMs;
+    lastMs = nowMs;
+    shown += std::clamp(target - shown, -maxStep, maxStep);
+    const uint8_t level = backlightLevel(shown);
+    if (level != lastLevel) {
+        lastLevel = level;
+        lcd.setBrightness(level);
     }
 }
 
@@ -248,7 +272,7 @@ void setup() {
     band.createSprite(lcd.width(), lcd.height() / 2);
     radar.begin();
 
-    lcd.setBrightness(150);
+    lcd.setBrightness(backlightLevel(kStartBrightnessPercent));
     drawBootScreen(lcd, kFirmwareVersionText, "Connecting to WiFi...", "", palette::kStatusBusy);
 
     limitWifiTxPower();
@@ -275,6 +299,7 @@ void loop() {
     const uint32_t now = millis();
     handleButton(now);
     applySettings();
+    fadeBacklight(now);
 
     TrafficSnapshot snapshot;
     if (adsb.takeSnapshot(snapshot)) {
