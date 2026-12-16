@@ -32,6 +32,10 @@ class Radar {
         const char* route = ""; // of the selected aircraft, e.g. "FRA > JFK  New York"
     };
 
+    // Reserves room for the most aircraft there can be. Call at start-up, while memory is still in
+    // one piece: growing later needs a large block that a fragmented heap may not have.
+    void begin();
+
     void draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traffic, const View& view,
               uint32_t nowMs);
 
@@ -78,7 +82,7 @@ class Radar {
                        const View& view) const;
     int panelTop(geo::Vec2 origin) const;
 
-    std::vector<Blip> blips_; // this frame's aircraft; reused, so it allocates only once
+    std::vector<Blip> blips_; // this frame's aircraft; room for all reserved in begin()
     const Blip* selected_ = nullptr;
     bool panelUp_ = false; // info panel in the upper half (the selected aircraft is in the lower)
 };

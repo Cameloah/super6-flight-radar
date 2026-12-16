@@ -140,6 +140,10 @@ uint16_t Radar::altitudeColor(const AircraftFix& fix) {
     return hsv(120.0F + t * 115.0F, 0.85F, 1.0F);
 }
 
+void Radar::begin() {
+    blips_.reserve(Traffic::kMaxTracks);
+}
+
 void Radar::draw(lgfx::LGFX_Device& lcd, LGFX_Sprite& band, const Traffic& traffic,
                  const View& view, uint32_t nowMs) {
     project(traffic, view, nowMs);
