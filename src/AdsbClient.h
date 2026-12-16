@@ -43,6 +43,12 @@ class AdsbClient {
     // error) is tried again after a while.
     bool route(const char* callsign, Route& out);
 
+    // How long requests have gone without any answer from the server (not even an HTTP error),
+    // while WiFi is connected; 0 while they are answered or none are made.
+    uint32_t unansweredForMs(uint32_t nowMs) const;
+    // millis() of the last answer from the server; 0 if none yet.
+    uint32_t lastAnswerMs() const { return lastAnswerMs_; }
+
     // Stops and resumes the requests, e.g. for a firmware update, which needs the memory of a
     // second HTTPS connection. Pausing waits for a running request to finish (a few seconds at
     // most); none starts until resumed.
@@ -73,6 +79,8 @@ class AdsbClient {
     char lastError_[kStatusSize] = {}; // used by the task only: logs each new error once
     std::atomic<bool> paused_{false};
     std::mutex requestMutex_; // held by the task during each request; pause() waits for it
+    std::atomic<uint32_t> unansweredSinceMs_{0}; // see unansweredForMs(); 0: not unanswered
+    std::atomic<uint32_t> lastAnswerMs_{0};
 
     mutable std::mutex mutex_; // guards everything below
     geo::LatLon centre_;

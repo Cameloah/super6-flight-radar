@@ -230,13 +230,32 @@ void test_traffic_trail_points_are_spread_over_time() {
     const Traffic traffic = flownFixes(150); // 17.5 minutes
     const Traffic::Track& track = traffic.tracks().front();
     TEST_ASSERT_EQUAL(Traffic::kTrailLength, track.trailCount);
-    const Traffic::TrailPoint* trail = track.trail;
-    TEST_ASSERT_EQUAL_UINT32(fixTime(148), trail[Traffic::kTrailLength - 1].atMs); // previous fix
+    const auto atMs = [&track](int i) { return Traffic::trailTimeMs(track, track.trail[i]); };
+    TEST_ASSERT_EQUAL_UINT32(fixTime(148), atMs(Traffic::kTrailLength - 1)); // previous fix
     for (int i = 1; i < Traffic::kTrailLength - 1; ++i) {
-        TEST_ASSERT_TRUE(trail[i].atMs - trail[i - 1].atMs >= Traffic::kTrailSpacingMs);
+        TEST_ASSERT_TRUE(atMs(i) - atMs(i - 1) >= Traffic::kTrailSpacingMs);
     }
     // Reaches back far enough for the longest trail drawn (648 s)
-    TEST_ASSERT_TRUE(trail[Traffic::kTrailLength - 1].atMs - trail[0].atMs >= 648000);
+    TEST_ASSERT_TRUE(atMs(Traffic::kTrailLength - 1) - atMs(0) >= 648000);
+}
+
+// After 70 minutes the newest point is too far from the trail origin (54 min, 777 km) for its
+// 16-bit steps: the origin moves, and the points keep their exact positions and times.
+void test_traffic_trail_survives_a_moved_origin() {
+    const Traffic traffic = flownFixes(600);
+    const Traffic::Track& track = traffic.tracks().front();
+    TEST_ASSERT_EQUAL(Traffic::kTrailLength, track.trailCount);
+    for (int i = 0; i < track.trailCount; ++i) {
+        const uint32_t atMs = Traffic::trailTimeMs(track, track.trail[i]);
+        TEST_ASSERT_EQUAL_UINT32(0, (atMs - fixTime(0)) % kFixEveryMs); // the time of a fix
+        const int fix = static_cast<int>((atMs - fixTime(0)) / kFixEveryMs);
+        const geo::LatLon expected = east(kKmPerSecond * 7 * fix);
+        const geo::LatLon stored = Traffic::trailPosition(track, track.trail[i]);
+        TEST_ASSERT_DOUBLE_WITHIN(Traffic::kTrailStepDeg, expected.lat, stored.lat);
+        TEST_ASSERT_DOUBLE_WITHIN(Traffic::kTrailStepDeg, expected.lon, stored.lon);
+    }
+    TEST_ASSERT_EQUAL_UINT32(fixTime(598),
+                             Traffic::trailTimeMs(track, track.trail[Traffic::kTrailLength - 1]));
 }
 
 void test_traffic_path_ends_exactly_at_the_window() {
@@ -393,6 +412,7 @@ int main() {
     RUN_TEST(test_traffic_drops_aircraft_missing_from_snapshots);
     RUN_TEST(test_traffic_tracks_at_most_kMaxTracks_aircraft);
     RUN_TEST(test_traffic_trail_points_are_spread_over_time);
+    RUN_TEST(test_traffic_trail_survives_a_moved_origin);
     RUN_TEST(test_traffic_path_ends_exactly_at_the_window);
     RUN_TEST(test_traffic_path_is_shorter_while_the_history_is);
     RUN_TEST(test_view_range_presets_cycle);

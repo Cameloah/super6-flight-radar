@@ -37,8 +37,11 @@ constexpr uint32_t kBootScreenMs = 4000; // how long the start screen stays
 constexpr uint32_t kLcdPowerUpMs = 500;
 constexpr float kStartBrightnessPercent = 75; // until the settings are loaded
 constexpr float kFadePercentPerMs = 0.4F;     // brightness changes fade: 0 to 100 % in 250 ms
-constexpr float kFetchRangeFactor = 1.6F;     // data radius / shown range, for the dots on the rim
-constexpr float kRequeryKm = 3;               // the data area follows the centre in steps this big
+// A stuck network: WiFi connected, but no answer from adsb.fi for this long
+constexpr uint32_t kStuckNetworkMs = 2 * 60 * 1000;
+constexpr uint32_t kRestartAfterMs = 5 * 60 * 1000; // after restarting WiFi, if still stuck
+constexpr float kFetchRangeFactor = 1.6F; // data radius / shown range, for the dots on the rim
+constexpr float kRequeryKm = 3;           // the data area follows the centre in steps this big
 
 pu::Config config;
 RadarSettings settings;
@@ -136,6 +139,30 @@ void fadeBacklight(uint32_t nowMs) {
     if (level != lastLevel) {
         lastLevel = level;
         lcd.setBrightness(level);
+    }
+}
+
+// Recovers from a stuck network: WiFi stays connected but no traffic passes (seen after the heap
+// ran out during a request). Nothing else notices, as the connection is never reported lost.
+// First the WiFi connection is restarted; if no answer comes after that either, the device.
+void checkNetwork(uint32_t nowMs) {
+    static uint32_t wifiRestartedAtMs = 0; // 0: not restarted
+    if (wifiRestartedAtMs != 0 &&
+        static_cast<int32_t>(adsb.lastAnswerMs() - wifiRestartedAtMs) > 0) {
+        wifiRestartedAtMs = 0; // it helped
+    }
+    const uint32_t unansweredMs = adsb.unansweredForMs(nowMs);
+    if (wifiRestartedAtMs == 0 && unansweredMs >= kStuckNetworkMs) {
+        ProjectUtils.log().warn("No answer for %lu s with WiFi connected: restarting WiFi",
+                                static_cast<unsigned long>(unansweredMs / 1000));
+        wifiRestartedAtMs = nowMs | 1U;
+        WiFi.disconnect(false, false);
+        WiFi.reconnect();
+    } else if (wifiRestartedAtMs != 0 && nowMs - wifiRestartedAtMs >= kRestartAfterMs &&
+               unansweredMs >= kStuckNetworkMs) {
+        ProjectUtils.log().warn("Still no answer after restarting WiFi: restarting");
+        delay(100);
+        ESP.restart();
     }
 }
 
@@ -300,6 +327,7 @@ void loop() {
     handleButton(now);
     applySettings();
     fadeBacklight(now);
+    checkNetwork(now);
 
     TrafficSnapshot snapshot;
     if (adsb.takeSnapshot(snapshot)) {
