@@ -16,11 +16,22 @@ class RamLog;
 // routes (adsbdb.com) for the selected aircraft, between the polls.
 class AdsbClient {
   public:
-    // Departure and destination airport codes and the destination city of a flight.
+    // Departure and destination airport codes and the destination city of a flight, and where
+    // the airports are (if known), to check the route against the aircraft's position.
     struct Route {
         char from[5] = {};
         char to[5] = {};
         char toCity[24] = {};
+        geo::LatLon fromPosition;
+        geo::LatLon toPosition;
+        bool hasPositions = false;
+
+        // False if the aircraft at `position` is too far off this route to be flying it: route
+        // databases go out of date when a flight number is reused for another route. Such a
+        // route is still shown, greyed out.
+        bool fits(geo::LatLon position) const {
+            return !hasPositions || geo::isOnTheWay(fromPosition, toPosition, position);
+        }
     };
 
     static constexpr size_t kStatusSize = 48;

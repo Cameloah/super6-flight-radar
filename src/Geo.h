@@ -78,4 +78,24 @@ inline LatLon move(LatLon from, float trackDeg, float distKm) {
     return {from.lat + static_cast<double>(dLat), from.lon + static_cast<double>(dLon)};
 }
 
+// Great-circle distance (haversine). In double: for occasional use, not per aircraft per frame.
+inline double distanceKm(LatLon a, LatLon b) {
+    const double dLat = (b.lat - a.lat) * kDegToRad;
+    const double dLon = wrapLon(b.lon - a.lon) * kDegToRad;
+    const double sinLat = sin(dLat / 2);
+    const double sinLon = sin(dLon / 2);
+    const double h =
+        sinLat * sinLat + cos(a.lat * kDegToRad) * cos(b.lat * kDegToRad) * sinLon * sinLon;
+    return 2 * kEarthRadiusKm * asin(sqrt(h < 1 ? h : 1));
+}
+
+// Whether `at` could be on a flight from `from` to `to`: the detour through it is at most
+// 100 km plus 10 % of the direct distance. Real flights stay well inside that (airways, holding);
+// a route that belongs to another flight on the same flight number is usually far outside.
+inline bool isOnTheWay(LatLon from, LatLon to, LatLon at) {
+    const double direct = distanceKm(from, to);
+    const double detour = distanceKm(from, at) + distanceKm(at, to) - direct;
+    return detour <= 100.0 + 0.1 * direct;
+}
+
 } // namespace geo

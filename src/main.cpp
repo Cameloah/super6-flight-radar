@@ -195,14 +195,16 @@ void buildHomePage() {
         .decimals(0);
 }
 
-// Route line for the info panel, e.g. "FRA > JFK  New York"; empty if unknown.
-void routeText(const Traffic::Track* selected, char* out, size_t size) {
+// Route line for the info panel, e.g. "FRA > JFK  New York"; empty if unknown. Returns false if
+// the route cannot be the one the aircraft is flying (out of date), true otherwise.
+bool routeText(const Traffic::Track* selected, char* out, size_t size) {
     AdsbClient::Route route;
     if (selected == nullptr || !adsb.route(selected->fix.callsign, route)) {
         out[0] = '\0';
-        return;
+        return true;
     }
     snprintf(out, size, "%s > %s  %s", route.from, route.to, route.toCity);
+    return route.fits(selected->fix.position);
 }
 
 // Runs 30 times a second: no heap allocations in here, so memory does not fragment over time.
@@ -215,7 +217,8 @@ void drawFrame(uint32_t nowMs) {
     frame.focus = view.isFocused();
     frame.selectedIcao = view.selectedIcao();
     char route[40];
-    routeText(frame.focus ? traffic.find(view.selectedIcao()) : nullptr, route, sizeof(route));
+    frame.routeFits =
+        routeText(frame.focus ? traffic.find(view.selectedIcao()) : nullptr, route, sizeof(route));
     frame.route = route;
     frame.rangeKm = view.shownRangeKm(settings.rangeKm(), nowMs);
     frame.sweep = settings.sweep();
