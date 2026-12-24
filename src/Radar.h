@@ -30,6 +30,7 @@ class Radar {
         bool focus = false;
         uint32_t selectedIcao = 0;
         const char* route = ""; // of the selected aircraft, e.g. "FRA > JFK  New York"
+        bool routeFits = true;  // false: the route is out of date (aircraft far off it), greyed
     };
 
     // Reserves room for the most aircraft there can be. Call at start-up, while memory is still in

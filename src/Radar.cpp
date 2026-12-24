@@ -464,7 +464,7 @@ void Radar::drawPanelText(LGFX_Sprite& gfx, Vec2 origin, const AircraftFix& fix,
 
     if (view.route[0] != '\0') {
         gfx.setTextDatum(middle_center);
-        gfx.setTextColor(palette::kScopeText);
+        gfx.setTextColor(view.routeFits ? palette::kScopeText : palette::kStaleRoute);
         gfx.drawString(view.route, centreX, top + (wrapped ? 50 : 47));
     }
 }

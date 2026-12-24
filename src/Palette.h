@@ -27,7 +27,8 @@ inline uint16_t dim(uint16_t color, float factor) {
 // Scope
 constexpr uint16_t kBackground = rgb(6, 12, 10);
 constexpr uint16_t kRing = rgb(0, 80, 40);
-constexpr uint16_t kScopeText = rgb(0, 190, 90); // range, status, route
+constexpr uint16_t kScopeText = rgb(0, 190, 90);     // range, status, route
+constexpr uint16_t kStaleRoute = rgb(110, 115, 112); // route that cannot be the current one
 constexpr uint16_t kNorth = rgb(200, 200, 200);
 constexpr uint16_t kHome = rgb(220, 220, 220);
 

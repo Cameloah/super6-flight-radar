@@ -109,6 +109,24 @@ void test_geo_move_round_trip() {
     TEST_ASSERT_FLOAT_WITHIN(0.01F, 8.66F, km.y);
 }
 
+void test_geo_distance() {
+    const geo::LatLon paris{48.7233, 2.3794}; // Orly
+    const geo::LatLon milan{45.6306, 8.7281}; // Malpensa
+    TEST_ASSERT_DOUBLE_WITHIN(5.0, 590.0, geo::distanceKm(paris, milan));
+    TEST_ASSERT_DOUBLE_WITHIN(0.1, 111.2, geo::distanceKm({0.0, 179.5}, {0.0, -179.5}));
+}
+
+void test_geo_route_is_checked_against_the_position() {
+    const geo::LatLon orly{48.7233, 2.3794};
+    const geo::LatLon malpensa{45.6306, 8.7281};
+    const geo::LatLon linate{45.4451, 9.2767};
+    const geo::LatLon copenhagen{55.6179, 12.6560};
+    const geo::LatLon nearAnklam{53.5, 13.2}; // a flight Milan to Copenhagen was seen here
+    TEST_ASSERT_TRUE(geo::isOnTheWay(linate, copenhagen, nearAnklam));
+    TEST_ASSERT_FALSE(geo::isOnTheWay(orly, malpensa, nearAnklam)); // stale route, same number
+    TEST_ASSERT_TRUE(geo::isOnTheWay(orly, malpensa, orly));        // still at the gate
+}
+
 // ---------- Traffic ----------
 
 AircraftFix eastbound(uint32_t icao, geo::LatLon position, float seenPosS = 0) {
@@ -404,6 +422,8 @@ int main() {
     RUN_TEST(test_geo_wrap_lon);
     RUN_TEST(test_geo_local_km);
     RUN_TEST(test_geo_move_round_trip);
+    RUN_TEST(test_geo_distance);
+    RUN_TEST(test_geo_route_is_checked_against_the_position);
     RUN_TEST(test_traffic_predicts_along_the_track);
     RUN_TEST(test_traffic_accounts_for_the_position_age);
     RUN_TEST(test_traffic_ignores_stale_positions);

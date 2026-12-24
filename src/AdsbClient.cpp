@@ -350,6 +350,8 @@ AdsbClient::RouteState AdsbClient::fetchRoute(const char* callsign, Route& out) 
         routeFilter[end]["iata_code"] = true;
         routeFilter[end]["icao_code"] = true;
         routeFilter[end]["municipality"] = true;
+        routeFilter[end]["latitude"] = true;
+        routeFilter[end]["longitude"] = true;
     }
     ResponseReader body(http.getStream());
     JsonDocument doc;
@@ -368,6 +370,13 @@ AdsbClient::RouteState AdsbClient::fetchRoute(const char* callsign, Route& out) 
     strlcpy(out.from, origin["iata_code"] | origin["icao_code"] | "", sizeof(out.from));
     strlcpy(out.to, destination["iata_code"] | destination["icao_code"] | "", sizeof(out.to));
     strlcpy(out.toCity, destination["municipality"] | "", sizeof(out.toCity));
+    out.hasPositions = origin["latitude"].is<double>() && origin["longitude"].is<double>() &&
+                       destination["latitude"].is<double>() &&
+                       destination["longitude"].is<double>();
+    if (out.hasPositions) {
+        out.fromPosition = {origin["latitude"], origin["longitude"]};
+        out.toPosition = {destination["latitude"], destination["longitude"]};
+    }
     return out.from[0] != '\0' || out.to[0] != '\0' ? RouteState::Found : RouteState::None;
 }
 
