@@ -21,7 +21,7 @@ std::optional<float> ViewController::handle(Button::Gesture gesture, const Traff
             select(false, traffic, area, nowMs);
             return std::nullopt;
         }
-        return nextPresetKm(area.rangeKm);
+        return nextPresetKm(area.rangeKm, area.maxRangeKm);
     case Button::Gesture::Long:
         if (mode_ == Mode::Radar && select(true, traffic, area, nowMs)) {
             mode_ = Mode::Focus;
@@ -105,11 +105,15 @@ geo::LatLon ViewController::shownCentre(const Traffic& traffic, geo::LatLon home
     return shownCentre_;
 }
 
-float ViewController::nextPresetKm(float currentKm) {
+float ViewController::nextPresetKm(float currentKm, float maxKm) {
+    constexpr float kSlackKm = 0.5F; // a range set on the slider counts as the preset it is near
+    if (currentKm >= maxKm - kSlackKm) {
+        return kPresetsKm[0];
+    }
     for (const float preset : kPresetsKm) {
-        if (preset > currentKm + 0.5F) {
+        if (preset > currentKm + kSlackKm && preset < maxKm - kSlackKm) {
             return preset;
         }
     }
-    return kPresetsKm[0];
+    return maxKm;
 }

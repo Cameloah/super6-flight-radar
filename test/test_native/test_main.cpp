@@ -324,10 +324,19 @@ Traffic threeAircraft() {
 }
 
 void test_view_range_presets_cycle() {
-    TEST_ASSERT_EQUAL_FLOAT(10, ViewController::nextPresetKm(5));
-    TEST_ASSERT_EQUAL_FLOAT(25, ViewController::nextPresetKm(12)); // between presets: next up
-    TEST_ASSERT_EQUAL_FLOAT(5, ViewController::nextPresetKm(100)); // after the largest: first
-    TEST_ASSERT_EQUAL_FLOAT(5, ViewController::nextPresetKm(150));
+    TEST_ASSERT_EQUAL_FLOAT(10, ViewController::nextPresetKm(5, 150));
+    TEST_ASSERT_EQUAL_FLOAT(25, ViewController::nextPresetKm(12, 150)); // between presets: next up
+    TEST_ASSERT_EQUAL_FLOAT(150, ViewController::nextPresetKm(100, 150)); // then the maximum
+    TEST_ASSERT_EQUAL_FLOAT(5, ViewController::nextPresetKm(150, 150));   // after it: first
+}
+
+void test_view_range_presets_stop_at_the_maximum() {
+    TEST_ASSERT_EQUAL_FLOAT(200, ViewController::nextPresetKm(100, 300));
+    TEST_ASSERT_EQUAL_FLOAT(300, ViewController::nextPresetKm(200, 300));
+    TEST_ASSERT_EQUAL_FLOAT(40, ViewController::nextPresetKm(25, 40));   // presets above: skipped
+    TEST_ASSERT_EQUAL_FLOAT(100, ViewController::nextPresetKm(50, 100)); // a preset as maximum
+    TEST_ASSERT_EQUAL_FLOAT(5, ViewController::nextPresetKm(100, 100));
+    TEST_ASSERT_EQUAL_FLOAT(5, ViewController::nextPresetKm(120, 100)); // above the maximum
 }
 
 void test_view_tap_in_radar_mode_asks_for_the_next_range() {
@@ -436,6 +445,7 @@ int main() {
     RUN_TEST(test_traffic_path_ends_exactly_at_the_window);
     RUN_TEST(test_traffic_path_is_shorter_while_the_history_is);
     RUN_TEST(test_view_range_presets_cycle);
+    RUN_TEST(test_view_range_presets_stop_at_the_maximum);
     RUN_TEST(test_view_tap_in_radar_mode_asks_for_the_next_range);
     RUN_TEST(test_view_focus_selects_by_distance_within_range);
     RUN_TEST(test_view_focus_needs_an_aircraft_in_range);

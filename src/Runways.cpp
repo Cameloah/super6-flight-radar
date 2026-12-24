@@ -10,7 +10,7 @@ using geo::Vec2;
 namespace {
 
 constexpr float kRebuildKm = 40;        // centre this far from the anchor: rebuild the list
-constexpr float kMaxDistanceKm = 220;   // largest range (150 km) + kRebuildKm + margin
+constexpr float kMaxDistanceKm = 370;   // largest range (300 km) + kRebuildKm + margin
 constexpr size_t kMaxRunways = 256;     // RAM cap; the nearest ones are kept
 constexpr float kLargeOnlyAboveKm = 60; // at larger ranges only large airports are drawn
 constexpr float kLabelsUpToKm = 40;     // airport codes only when zoomed in this far

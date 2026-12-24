@@ -19,15 +19,18 @@ class ViewController {
   public:
     enum class Mode : uint8_t { Radar, Focus, Follow };
 
-    // Range presets the button steps through, km
-    static constexpr float kPresetsKm[] = {5, 10, 25, 50, 100};
+    // Range presets the button steps through, km: those below the maximum range, then the
+    // maximum itself
+    static constexpr float kPresetsKm[] = {5, 10, 25, 50, 100, 200};
     // Animation: the shown range and centre close ~63 % of the gap to the target every kEaseMs
     static constexpr float kEaseMs = 150;
 
-    // The view around which aircraft are selected: home and the set range.
+    // The view around which aircraft are selected: home and the set range; and the largest
+    // range the button steps to.
     struct Area {
         geo::LatLon home;
         float rangeKm = 10;
+        float maxRangeKm = 150;
     };
 
     // Applies a gesture. Returns the new range if the gesture asks for one.
@@ -50,8 +53,9 @@ class ViewController {
     float shownRangeKm(float targetKm, uint32_t nowMs);
     geo::LatLon shownCentre(const Traffic& traffic, geo::LatLon home, uint32_t nowMs);
 
-    // The preset after `currentKm`; after the largest, the smallest again.
-    static float nextPresetKm(float currentKm);
+    // The preset after `currentKm`, or `maxKm` after the last preset below it; after `maxKm`
+    // the smallest preset again.
+    static float nextPresetKm(float currentKm, float maxKm);
 
   private:
     // Selects the aircraft nearest to home (first) or the next farther one after the current

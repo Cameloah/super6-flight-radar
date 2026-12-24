@@ -7,6 +7,7 @@ namespace {
 constexpr const char* kLat = "lat";
 constexpr const char* kLon = "lon";
 constexpr const char* kRangeKm = "rangeKm";
+constexpr const char* kMaxRangeKmKey = "maxRangeKm";
 constexpr const char* kBrightness = "brightness";
 constexpr const char* kSweep = "sweep";
 constexpr const char* kShowType = "showType";
@@ -21,6 +22,7 @@ void RadarSettings::begin(pu::RamLog& log) {
     store_.define(kLat, 0.0);
     store_.define(kLon, 0.0);
     store_.define(kRangeKm, 10.0F);
+    store_.define(kMaxRangeKmKey, 150.0F);
     store_.define(kBrightness, 60);
     store_.define(kSweep, true);
     store_.define(kShowType, true);
@@ -36,7 +38,17 @@ void RadarSettings::addLocationFields(pu::Page& page) {
 }
 
 void RadarSettings::addDisplayFields(pu::Page& page) {
-    page.slider(store_, kRangeKm, "Range").min(kMinRangeKm).max(kMaxRangeKm).step(1).unit("km");
+    page.slider(store_, kRangeKm, "Range")
+        .min(kMinRangeKm)
+        .max([this]() { return static_cast<double>(maxRangeKm()); })
+        .step(1)
+        .unit("km");
+    page.slider(store_, kMaxRangeKmKey, "Max range")
+        .min(kMinMaxRangeKm)
+        .max(kMaxRangeKm)
+        .step(5)
+        .unit("km")
+        .onChange([this]() { setRangeKm(rangeKm()); }); // keep the range within the new maximum
     page.slider(store_, kBrightness, "Brightness").unit("%");
     page.toggle(store_, kSweep, "Radar sweep");
     page.toggle(store_, kShowType, "Aircraft type in labels");
@@ -60,7 +72,11 @@ void RadarSettings::setHome(geo::LatLon home) {
 }
 
 float RadarSettings::rangeKm() const {
-    return std::clamp(store_.getFloat(kRangeKm), kMinRangeKm, kMaxRangeKm);
+    return std::clamp(store_.getFloat(kRangeKm), kMinRangeKm, maxRangeKm());
+}
+
+float RadarSettings::maxRangeKm() const {
+    return std::clamp(store_.getFloat(kMaxRangeKmKey), kMinMaxRangeKm, kMaxRangeKm);
 }
 
 void RadarSettings::setRangeKm(float rangeKm) {
