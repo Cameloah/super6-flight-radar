@@ -93,6 +93,10 @@ web console, OTA and GitHub-release updates) and [LovyanGFX](https://github.com/
 Three gestures: **tap**, **long press** (0.6 s, reacts while held) and **back** (a tap
 immediately followed by a long press).
 
+A tap steps through the ranges 5, 10, 25, 50, 100 and 200 km, as far as they are below the
+"Max range" set on the home page, then the max range itself, then back to 5 km. The range
+slider on the home page goes up to the same max range (at most 300 km).
+
 | Mode | Tap | Long press | Back |
 | --- | --- | --- | --- |
 | Radar | next range preset | focus on the nearest aircraft | – |

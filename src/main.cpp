@@ -78,7 +78,7 @@ class FrameCounter {
 } frameCounter;
 
 ViewController::Area selectionArea() {
-    return {settings.home(), settings.rangeKm()};
+    return {settings.home(), settings.rangeKm(), settings.maxRangeKm()};
 }
 
 void handleButton(uint32_t nowMs) {
